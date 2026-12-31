@@ -9,12 +9,15 @@ from .analytics import analyze, analyze_derivatives
 from .bybit import BybitCollector
 from .config import load_config
 from .external import ExternalCollector
+from .indicators import build_features
 from .reports import export_report
 from .storage import SQLiteRepository
 
 
-def collect_candles(args, config, storage, collector, category, symbol):
-    interval = int(config["interval_minutes"])
+def collect_candles(
+    args, config, storage, collector, category, symbol, interval=None
+):
+    interval = int(interval or config["interval_minutes"])
     limit = int(config["candle_limit"])
 
     if args.offline:
@@ -49,6 +52,22 @@ def collect_derivatives(args, config, storage, collector, symbol):
         storage.save_open_interest(open_interest)
 
     return analyze_derivatives(funding, open_interest)
+
+
+def collect_features(
+    args, config, storage, collector, category, symbol, base_candles
+):
+    features = {
+        str(config["interval_minutes"]): build_features(base_candles)
+    }
+
+    for interval in config.get("timeframes", []):
+        candles = collect_candles(
+            args, config, storage, collector, category, symbol, interval
+        )
+        features[str(interval)] = build_features(candles)
+
+    return features
 
 
 def collect_external(args, config, storage, collector, errors):
@@ -189,6 +208,10 @@ def main() -> int:
                     )
 
                     report = analyze(candles)
+                    report["features"] = collect_features(
+                        args, config, storage, collector,
+                        category, symbol, candles,
+                    )
 
                     if category == "linear":
                         report.update(collect_derivatives(

@@ -1,6 +1,6 @@
 {
   "project": "ARGUS",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "profile": "core_solo",
   "exchange": "bybit",
   "markets": {
@@ -54,5 +54,21 @@
   "reports_directory": "reports",
   "trading_mode": "paper",
   "live_execution": false,
-  "max_leverage": 1
+  "max_leverage": 1,
+  "timeframes": [
+    60,
+    240
+  ],
+  "risk": {
+    "risk_per_trade": 0.01,
+    "max_position_share": 0.34,
+    "max_open_positions": 3,
+    "daily_loss_limit": 0.03,
+    "monthly_loss_limit": 0.1,
+    "min_reward_risk": 1.5,
+    "spot_fee": 0.001,
+    "linear_fee": 0.00055,
+    "slippage": 0.0005,
+    "min_order_value": 5
+  }
 }

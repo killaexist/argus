@@ -115,6 +115,22 @@ def export_report(
             f"| {item.get('open_interest_change_percent', '-')} |"
         )
 
+    lines.extend([
+        "",
+        "## Признаки по таймфреймам",
+        "",
+        "| Рынок | Актив | ТФ, мин | Тренд | RSI 14 | ATR % |",
+        "|---|---|---:|---|---:|---:|",
+    ])
+
+    for item in results:
+        for interval, data in item.get("features", {}).items():
+            lines.append(
+                f"| {item.get('category', 'spot')} | {item['symbol']} "
+                f"| {interval} | {data['trend']} "
+                f"| {data['rsi_14']} | {data['atr_percent']} |"
+            )
+
     news = external_payload["news"]
 
     if news:

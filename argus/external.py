@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 from .domain import CurrencyRate, MarketIndex, NewsItem
 
 
-USER_AGENT = "ARGUS-Core/0.3.0"
+USER_AGENT = "ARGUS-Core/0.4.0"
 CNBC_QUOTE_URL = (
     "https://quote.cnbc.com/quote-html-webservice/restQuote/"
     "symbolType/symbol"

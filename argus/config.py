@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 
 from .domain import MARKET_CATEGORIES
+from .indicators import MIN_CANDLES
+from .risk import RiskLimits
 
 
 def load_config(path: str) -> dict:
@@ -37,8 +39,12 @@ def validate_config(config: dict) -> None:
 
     limit = config.get("candle_limit")
 
-    if not isinstance(limit, int) or not 21 <= limit <= 999:
-        raise ValueError("candle_limit должен быть между 21 и 999")
+    if not isinstance(limit, int) or not MIN_CANDLES <= limit <= 999:
+        raise ValueError(
+            f"candle_limit должен быть между {MIN_CANDLES} и 999"
+        )
+
+    RiskLimits.from_config(config.get("risk", {}))
 
     _validate_external(config)
 
