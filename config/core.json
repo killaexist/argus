@@ -1,19 +1,27 @@
 {
   "project": "ARGUS",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "profile": "core_solo",
   "exchange": "bybit",
-  "market": "spot",
-  "symbols": [
-    "BTCUSDT",
-    "ETHUSDT",
-    "SOLUSDT"
-  ],
+  "markets": {
+    "spot": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT"
+    ],
+    "linear": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT"
+    ]
+  },
   "interval_minutes": 5,
   "candle_limit": 200,
+  "funding_limit": 30,
+  "open_interest_limit": 50,
   "database": "data/argus.sqlite3",
   "reports_directory": "reports",
   "trading_mode": "paper",
   "live_execution": false,
-  "leverage": false
+  "max_leverage": 1
 }

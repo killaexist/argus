@@ -1,16 +1,52 @@
 """Точка входа ARGUS CORE."""
 
 import argparse
-import json
 import sys
 
-from pathlib import Path
-
 from . import __version__
-from .analytics import analyze
+from .analytics import analyze, analyze_derivatives
 from .bybit import BybitCollector
+from .config import load_config
 from .reports import export_report
 from .storage import SQLiteRepository
+
+
+def collect_candles(args, config, storage, collector, category, symbol):
+    interval = int(config["interval_minutes"])
+    limit = int(config["candle_limit"])
+
+    if args.offline:
+        return storage.load(symbol, interval, limit, category)
+
+    candles = collector.fetch(symbol, interval, limit, category)
+
+    if not candles:
+        raise RuntimeError("Нет закрытых свечей")
+
+    storage.save(candles)
+    return candles
+
+
+def collect_derivatives(args, config, storage, collector, symbol):
+    interval = int(config["interval_minutes"])
+    funding_limit = int(config.get("funding_limit", 30))
+    oi_limit = int(config.get("open_interest_limit", 50))
+    oi_interval = collector.open_interest_interval(interval)
+
+    if args.offline:
+        funding = storage.load_funding(symbol, funding_limit)
+        open_interest = storage.load_open_interest(
+            symbol, oi_interval, oi_limit
+        )
+    else:
+        funding = collector.fetch_funding(symbol, funding_limit)
+        open_interest = collector.fetch_open_interest(
+            symbol, interval, oi_limit
+        )
+        storage.save_funding(funding)
+        storage.save_open_interest(open_interest)
+
+    return analyze_derivatives(funding, open_interest)
 
 
 def main() -> int:
@@ -32,22 +68,11 @@ def main() -> int:
 
     args = parser.parse_args()
 
-    config = json.loads(
-        Path(args.config).read_text(encoding="utf-8")
-    )
-
-    if (
-        config["trading_mode"] != "paper"
-        or config["live_execution"] is not False
-        or config["leverage"] is not False
-        or config["market"] != "spot"
-    ):
-        raise RuntimeError(
-            "Эта версия поддерживает только исследование спота"
-        )
+    config = load_config(args.config)
 
     print(f"ARGUS CORE v{__version__}")
     print(f"Профиль: {config['profile']}")
+    print(f"Максимальное плечо: {config['max_leverage']}x")
     print("Исполнение реальных ордеров отсутствует.")
     print()
 
@@ -57,57 +82,49 @@ def main() -> int:
     results = []
     errors = []
 
-    interval = int(config["interval_minutes"])
-    limit = int(config["candle_limit"])
-
-    if not 21 <= limit <= 999:
-        storage.close()
-        raise ValueError("candle_limit должен быть между 21 и 999")
-
     try:
-        for symbol in config["symbols"]:
-            try:
-                if args.offline:
-                    candles = storage.load(
-                        symbol,
-                        interval,
-                        limit,
-                    )
-                else:
-                    candles = collector.fetch(
-                        symbol,
-                        interval,
-                        limit,
+        for category, symbols in config["markets"].items():
+            for symbol in symbols:
+                try:
+                    candles = collect_candles(
+                        args, config, storage, collector, category, symbol
                     )
 
-                    if not candles:
-                        raise RuntimeError(
-                            "Нет закрытых свечей"
+                    report = analyze(candles)
+
+                    if category == "linear":
+                        report.update(collect_derivatives(
+                            args, config, storage, collector, symbol
+                        ))
+
+                    results.append(report)
+
+                    line = (
+                        f"{category:<7} {symbol:<14} "
+                        f"Close: {report['last_close']:<16} "
+                        f"Change: {report['change_percent']}% "
+                        f"RVOL: {report['relative_volume_20']}"
+                    )
+
+                    if category == "linear":
+                        line += (
+                            f" Funding: {report['funding_rate_last']}"
+                            f" OIΔ: {report['open_interest_change_percent']}%"
                         )
 
-                    storage.save(candles)
+                    print(line)
 
-                report = analyze(candles)
+                except Exception as error:
+                    errors.append({
+                        "category": category,
+                        "symbol": symbol,
+                        "error": str(error),
+                    })
 
-                results.append(report)
-
-                print(
-                    f"{symbol:<14} "
-                    f"Close: {report['last_close']:<16} "
-                    f"Change: {report['change_percent']}% "
-                    f"RVOL: {report['relative_volume_20']}"
-                )
-
-            except Exception as error:
-                errors.append({
-                    "symbol": symbol,
-                    "error": str(error),
-                })
-
-                print(
-                    f"[ERROR] {symbol}: {error}",
-                    file=sys.stderr,
-                )
+                    print(
+                        f"[ERROR] {category} {symbol}: {error}",
+                        file=sys.stderr,
+                    )
 
     finally:
         storage.close()

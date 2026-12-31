@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Protocol
 
-from .domain import Candle
+from .domain import Candle, FundingRate, OpenInterest
 
 
 class MarketRepository(Protocol):
@@ -18,8 +18,53 @@ class MarketRepository(Protocol):
         symbol: str,
         interval: int,
         limit: int,
+        category: str = "spot",
     ) -> list[Candle]:
         ...
+
+
+CANDLES_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS candles (
+        category TEXT NOT NULL DEFAULT 'spot',
+        symbol TEXT NOT NULL,
+        interval INTEGER NOT NULL,
+        timestamp_ms INTEGER NOT NULL,
+        open TEXT NOT NULL,
+        high TEXT NOT NULL,
+        low TEXT NOT NULL,
+        close TEXT NOT NULL,
+        volume TEXT NOT NULL,
+        turnover TEXT NOT NULL,
+
+        PRIMARY KEY (
+            category,
+            symbol,
+            interval,
+            timestamp_ms
+        )
+    )
+"""
+
+FUNDING_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS funding_rates (
+        symbol TEXT NOT NULL,
+        timestamp_ms INTEGER NOT NULL,
+        rate TEXT NOT NULL,
+
+        PRIMARY KEY (symbol, timestamp_ms)
+    )
+"""
+
+OPEN_INTEREST_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS open_interest (
+        symbol TEXT NOT NULL,
+        interval TEXT NOT NULL,
+        timestamp_ms INTEGER NOT NULL,
+        value TEXT NOT NULL,
+
+        PRIMARY KEY (symbol, interval, timestamp_ms)
+    )
+"""
 
 
 class SQLiteRepository:
@@ -33,27 +78,38 @@ class SQLiteRepository:
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.execute("PRAGMA synchronous=FULL")
 
-        self.connection.execute("""
-            CREATE TABLE IF NOT EXISTS candles (
-                symbol TEXT NOT NULL,
-                interval INTEGER NOT NULL,
-                timestamp_ms INTEGER NOT NULL,
-                open TEXT NOT NULL,
-                high TEXT NOT NULL,
-                low TEXT NOT NULL,
-                close TEXT NOT NULL,
-                volume TEXT NOT NULL,
-                turnover TEXT NOT NULL,
+        with self.connection:
+            self._migrate_candles()
+            self.connection.execute(CANDLES_SCHEMA)
+            self.connection.execute(FUNDING_SCHEMA)
+            self.connection.execute(OPEN_INTEREST_SCHEMA)
 
-                PRIMARY KEY (
-                    symbol,
-                    interval,
-                    timestamp_ms
-                )
+    def _migrate_candles(self) -> None:
+        columns = {
+            row[1]
+            for row in self.connection.execute(
+                "PRAGMA table_info(candles)"
             )
-        """)
+        }
 
-        self.connection.commit()
+        if not columns or "category" in columns:
+            return
+
+        self.connection.execute(
+            "ALTER TABLE candles RENAME TO candles_v1"
+        )
+        self.connection.execute(CANDLES_SCHEMA)
+        self.connection.execute("""
+            INSERT INTO candles (
+                category, symbol, interval, timestamp_ms,
+                open, high, low, close, volume, turnover
+            )
+            SELECT
+                'spot', symbol, interval, timestamp_ms,
+                open, high, low, close, volume, turnover
+            FROM candles_v1
+        """)
+        self.connection.execute("DROP TABLE candles_v1")
 
     def save(self, candles: list[Candle]) -> None:
 
@@ -62,6 +118,7 @@ class SQLiteRepository:
 
         rows = [
             (
+                c.category,
                 c.symbol,
                 c.interval,
                 c.timestamp_ms,
@@ -78,6 +135,7 @@ class SQLiteRepository:
         with self.connection:
             self.connection.executemany("""
                 INSERT INTO candles (
+                    category,
                     symbol,
                     interval,
                     timestamp_ms,
@@ -88,8 +146,9 @@ class SQLiteRepository:
                     volume,
                     turnover
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (
+                    category,
                     symbol,
                     interval,
                     timestamp_ms
@@ -102,6 +161,7 @@ class SQLiteRepository:
         symbol: str,
         interval: int,
         limit: int,
+        category: str = "spot",
     ) -> list[Candle]:
 
         rows = self.connection.execute("""
@@ -114,20 +174,89 @@ class SQLiteRepository:
                 low,
                 close,
                 volume,
-                turnover
+                turnover,
+                category
             FROM candles
-            WHERE symbol = ? AND interval = ?
+            WHERE category = ? AND symbol = ? AND interval = ?
             ORDER BY timestamp_ms DESC
             LIMIT ?
-        """, (symbol, interval, limit)).fetchall()
+        """, (category, symbol, interval, limit)).fetchall()
 
         return [
             Candle(
                 row[0],
                 row[1],
                 row[2],
-                *[Decimal(value) for value in row[3:]],
+                *[Decimal(value) for value in row[3:9]],
+                category=row[9],
             )
+            for row in reversed(rows)
+        ]
+
+    def save_funding(self, items: list[FundingRate]) -> None:
+
+        for item in items:
+            item.validate()
+
+        with self.connection:
+            self.connection.executemany("""
+                INSERT INTO funding_rates (symbol, timestamp_ms, rate)
+                VALUES (?, ?, ?)
+                ON CONFLICT (symbol, timestamp_ms) DO NOTHING
+            """, [
+                (i.symbol, i.timestamp_ms, str(i.rate))
+                for i in items
+            ])
+
+    def load_funding(self, symbol: str, limit: int) -> list[FundingRate]:
+
+        rows = self.connection.execute("""
+            SELECT symbol, timestamp_ms, rate
+            FROM funding_rates
+            WHERE symbol = ?
+            ORDER BY timestamp_ms DESC
+            LIMIT ?
+        """, (symbol, limit)).fetchall()
+
+        return [
+            FundingRate(row[0], row[1], Decimal(row[2]))
+            for row in reversed(rows)
+        ]
+
+    def save_open_interest(self, items: list[OpenInterest]) -> None:
+
+        for item in items:
+            item.validate()
+
+        with self.connection:
+            self.connection.executemany("""
+                INSERT INTO open_interest (
+                    symbol, interval, timestamp_ms, value
+                )
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT (symbol, interval, timestamp_ms) DO NOTHING
+            """, [
+                (i.symbol, i.interval, i.timestamp_ms, str(i.value))
+                for i in items
+            ])
+
+    def load_open_interest(
+        self,
+        symbol: str,
+        interval: str,
+        limit: int,
+    ) -> list[OpenInterest]:
+
+        rows = self.connection.execute("""
+            SELECT symbol, interval, timestamp_ms, value
+            FROM open_interest
+            WHERE symbol = ? AND interval = ?
+            ORDER BY timestamp_ms DESC
+            LIMIT ?
+        """, (symbol, interval, limit)).fetchall()
+
+        return [
+            OpenInterest(row[0], row[1], row[2], Decimal(row[3]))
             for row in reversed(rows)
         ]
 

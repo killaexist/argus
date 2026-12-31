@@ -1,4 +1,4 @@
-"""Получение публичных спотовых свечей Bybit."""
+"""Получение публичных рыночных данных Bybit (spot и linear)."""
 
 import json
 import re
@@ -9,42 +9,36 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from .domain import Candle
+from .domain import Candle, FundingRate, OpenInterest
 
 
 class BybitCollector:
-    BASE_URL = "https://api.bybit.com/v5/market/kline"
+    BASE_URL = "https://api.bybit.com"
+
+    ALLOWED_CATEGORIES = {"spot", "linear"}
 
     ALLOWED_INTERVALS = {
         1, 3, 5, 15, 30, 60, 120, 240, 360, 720
     }
 
-    def fetch(
-        self,
-        symbol: str,
-        interval: int,
-        limit: int,
-    ) -> list[Candle]:
+    OPEN_INTEREST_INTERVALS = {
+        5: "5min",
+        15: "15min",
+        30: "30min",
+        60: "1h",
+        240: "4h",
+        1440: "1d",
+    }
 
+    @staticmethod
+    def _check_symbol(symbol: str) -> None:
         if not re.fullmatch(r"[A-Z0-9]{2,30}", symbol):
             raise ValueError("Некорректный символ")
 
-        if interval not in self.ALLOWED_INTERVALS:
-            raise ValueError("Неподдерживаемый интервал")
-
-        if not 1 <= limit <= 999:
-            raise ValueError("Количество свечей: от 1 до 999")
-
-        params = urlencode({
-            "category": "spot",
-            "symbol": symbol,
-            "interval": str(interval),
-            "limit": limit + 1,
-        })
-
+    def _get(self, path: str, params: dict) -> dict:
         request = Request(
-            f"{self.BASE_URL}?{params}",
-            headers={"User-Agent": "ARGUS-Core/0.1.0"},
+            f"{self.BASE_URL}{path}?{urlencode(params)}",
+            headers={"User-Agent": "ARGUS-Core/0.2.0"},
         )
 
         payload = None
@@ -76,19 +70,102 @@ class BybitCollector:
                 f"Bybit: {payload.get('retMsg', 'Unknown error')}"
             )
 
+        return payload
+
+    def fetch(
+        self,
+        symbol: str,
+        interval: int,
+        limit: int,
+        category: str = "spot",
+    ) -> list[Candle]:
+
+        self._check_symbol(symbol)
+
+        if category not in self.ALLOWED_CATEGORIES:
+            raise ValueError("Неподдерживаемая категория рынка")
+
+        if interval not in self.ALLOWED_INTERVALS:
+            raise ValueError("Неподдерживаемый интервал")
+
+        if not 1 <= limit <= 999:
+            raise ValueError("Количество свечей: от 1 до 999")
+
+        payload = self._get("/v5/market/kline", {
+            "category": category,
+            "symbol": symbol,
+            "interval": str(interval),
+            "limit": limit + 1,
+        })
+
         result = payload["result"]
 
         if result.get("symbol") != symbol:
             raise RuntimeError("Несовпадение инструмента")
 
-        server_time = int(payload["time"])
-
         return self.parse_rows(
             rows=result["list"],
             symbol=symbol,
             interval=interval,
-            server_time=server_time,
+            server_time=int(payload["time"]),
+            category=category,
         )[-limit:]
+
+    def fetch_funding(
+        self,
+        symbol: str,
+        limit: int = 30,
+    ) -> list[FundingRate]:
+
+        self._check_symbol(symbol)
+
+        if not 1 <= limit <= 200:
+            raise ValueError("Количество записей funding: от 1 до 200")
+
+        payload = self._get("/v5/market/funding/history", {
+            "category": "linear",
+            "symbol": symbol,
+            "limit": limit,
+        })
+
+        return self.parse_funding(payload["result"]["list"], symbol)
+
+    def fetch_open_interest(
+        self,
+        symbol: str,
+        interval: int,
+        limit: int = 50,
+    ) -> list[OpenInterest]:
+
+        self._check_symbol(symbol)
+
+        if not 1 <= limit <= 200:
+            raise ValueError("Количество записей OI: от 1 до 200")
+
+        interval_time = self.open_interest_interval(interval)
+
+        payload = self._get("/v5/market/open-interest", {
+            "category": "linear",
+            "symbol": symbol,
+            "intervalTime": interval_time,
+            "limit": limit,
+        })
+
+        return self.parse_open_interest(
+            payload["result"]["list"],
+            symbol,
+            interval_time,
+        )
+
+    @classmethod
+    def open_interest_interval(cls, interval: int) -> str:
+        suitable = [
+            minutes
+            for minutes in cls.OPEN_INTEREST_INTERVALS
+            if minutes <= interval
+        ]
+
+        return cls.OPEN_INTEREST_INTERVALS[max(suitable, default=5)]
 
     @staticmethod
     def parse_rows(
@@ -96,6 +173,7 @@ class BybitCollector:
         symbol: str,
         interval: int,
         server_time: int,
+        category: str = "spot",
     ) -> list[Candle]:
 
         candles = {}
@@ -121,6 +199,7 @@ class BybitCollector:
                 close=Decimal(row[4]),
                 volume=Decimal(row[5]),
                 turnover=Decimal(row[6]),
+                category=category,
             )
 
             candle.validate()
@@ -136,3 +215,45 @@ class BybitCollector:
         return [
             candles[key] for key in sorted(candles)
         ]
+
+    @staticmethod
+    def parse_funding(rows: list, symbol: str) -> list[FundingRate]:
+
+        items = {}
+
+        for row in rows:
+            if row.get("symbol") != symbol:
+                raise RuntimeError("Несовпадение инструмента")
+
+            item = FundingRate(
+                symbol=symbol,
+                timestamp_ms=int(row["fundingRateTimestamp"]),
+                rate=Decimal(row["fundingRate"]),
+            )
+
+            item.validate()
+            items[item.timestamp_ms] = item
+
+        return [items[key] for key in sorted(items)]
+
+    @staticmethod
+    def parse_open_interest(
+        rows: list,
+        symbol: str,
+        interval_time: str,
+    ) -> list[OpenInterest]:
+
+        items = {}
+
+        for row in rows:
+            item = OpenInterest(
+                symbol=symbol,
+                interval=interval_time,
+                timestamp_ms=int(row["timestamp"]),
+                value=Decimal(row["openInterest"]),
+            )
+
+            item.validate()
+            items[item.timestamp_ms] = item
+
+        return [items[key] for key in sorted(items)]

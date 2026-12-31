@@ -4,7 +4,7 @@ from decimal import Decimal
 from statistics import pstdev
 from datetime import datetime, UTC
 
-from .domain import Candle
+from .domain import Candle, FundingRate, OpenInterest
 
 
 def analyze(candles: list[Candle]) -> dict:
@@ -27,6 +27,7 @@ def analyze(candles: list[Candle]) -> dict:
         if (
             candle.symbol != latest.symbol
             or candle.interval != latest.interval
+            or candle.category != latest.category
         ):
             raise ValueError("Смешаны разные инструменты или интервалы")
 
@@ -69,6 +70,7 @@ def analyze(candles: list[Candle]) -> dict:
 
     return {
         "symbol": latest.symbol,
+        "category": latest.category,
         "interval_minutes": latest.interval,
         "last_closed_at": close_time,
         "last_close": str(latest.close),
@@ -83,3 +85,38 @@ def analyze(candles: list[Candle]) -> dict:
         "candles_analyzed": len(candles),
         "signal": "RESEARCH_ONLY",
     }
+
+
+def analyze_derivatives(
+    funding: list[FundingRate],
+    open_interest: list[OpenInterest],
+) -> dict:
+
+    result = {
+        "funding_rate_last": None,
+        "funding_rate_avg": None,
+        "open_interest_last": None,
+        "open_interest_change_percent": None,
+    }
+
+    if funding:
+        rates = [item.rate for item in funding]
+
+        result["funding_rate_last"] = str(rates[-1])
+        result["funding_rate_avg"] = str(
+            sum(rates) / Decimal(len(rates))
+        )
+
+    if open_interest:
+        first = open_interest[0].value
+        last = open_interest[-1].value
+
+        result["open_interest_last"] = str(last)
+
+        if first > 0:
+            result["open_interest_change_percent"] = round(
+                float((last / first - Decimal(1)) * Decimal(100)),
+                6,
+            )
+
+    return result

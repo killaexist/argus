@@ -45,17 +45,21 @@ def export_report(
         "",
         "Режим: исследование рынка, без исполнения сделок.",
         "",
-        "| Актив | Цена закрытия | Изменение % | RVOL | Волатильность % |",
-        "|---|---:|---:|---:|---:|",
+        "| Рынок | Актив | Цена закрытия | Изменение % | RVOL "
+        "| Волатильность % | Funding | OI Δ % |",
+        "|---|---|---:|---:|---:|---:|---:|---:|",
     ]
 
     for item in results:
         lines.append(
+            f"| {item.get('category', 'spot')} "
             f"| {item['symbol']} "
             f"| {item['last_close']} "
             f"| {item['change_percent']} "
             f"| {item['relative_volume_20']} "
-            f"| {item['volatility_20_percent']} |"
+            f"| {item['volatility_20_percent']} "
+            f"| {item.get('funding_rate_last', '-')} "
+            f"| {item.get('open_interest_change_percent', '-')} |"
         )
 
     lines.extend([
@@ -66,7 +70,8 @@ def export_report(
 
     for item in results:
         lines.append(
-            f"- {item['symbol']}: {item['last_closed_at']}"
+            f"- {item.get('category', 'spot')} {item['symbol']}: "
+            f"{item['last_closed_at']}"
         )
 
     if errors:
@@ -74,7 +79,8 @@ def export_report(
 
         for error in errors:
             lines.append(
-                f"- {error['symbol']}: {error['error']}"
+                f"- {error.get('category', 'spot')} "
+                f"{error['symbol']}: {error['error']}"
             )
 
     lines.extend([
