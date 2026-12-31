@@ -1,6 +1,6 @@
 {
   "project": "ARGUS",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "profile": "core_solo",
   "exchange": "bybit",
   "markets": {
@@ -19,6 +19,37 @@
   "candle_limit": 200,
   "funding_limit": 30,
   "open_interest_limit": 50,
+  "news": {
+    "feeds": [
+      {
+        "source": "news.bitcoin.com",
+        "url": "https://news.bitcoin.com/feed/"
+      },
+      {
+        "source": "ambcrypto",
+        "url": "https://ambcrypto.com/feed/"
+      }
+    ],
+    "limit_per_feed": 10,
+    "report_limit": 10
+  },
+  "currencies": {
+    "base": "USD",
+    "quotes": [
+      "EUR",
+      "GBP",
+      "RUB",
+      "CNY",
+      "JPY"
+    ]
+  },
+  "indices": {
+    "symbols": [
+      ".SPX",
+      ".IXIC",
+      ".DJI"
+    ]
+  },
   "database": "data/argus.sqlite3",
   "reports_directory": "reports",
   "trading_mode": "paper",

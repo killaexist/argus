@@ -2,11 +2,13 @@
 
 import argparse
 import sys
+import time
 
 from . import __version__
 from .analytics import analyze, analyze_derivatives
 from .bybit import BybitCollector
 from .config import load_config
+from .external import ExternalCollector
 from .reports import export_report
 from .storage import SQLiteRepository
 
@@ -49,6 +51,101 @@ def collect_derivatives(args, config, storage, collector, symbol):
     return analyze_derivatives(funding, open_interest)
 
 
+def collect_external(args, config, storage, collector, errors):
+    now_ms = int(time.time() * 1000)
+
+    news_config = config.get("news", {})
+    feeds = news_config.get("feeds", [])
+    limit_per_feed = int(news_config.get("limit_per_feed", 10))
+    report_limit = int(news_config.get("report_limit", 10))
+
+    if not args.offline:
+        for feed in feeds:
+            source = feed["source"]
+
+            try:
+                items = collector.fetch_news_feed(
+                    source,
+                    feed["url"],
+                    limit_per_feed,
+                    now_ms,
+                )
+                storage.save_news(items)
+
+            except Exception as error:
+                errors.append({
+                    "category": "external",
+                    "symbol": f"news:{source}",
+                    "error": str(error),
+                })
+                print(
+                    f"[ERROR] external news:{source}: {error}",
+                    file=sys.stderr,
+                )
+
+    currency_config = config.get("currencies", {})
+    base = currency_config.get("base")
+    quotes = currency_config.get("quotes", [])
+
+    if not args.offline and base and quotes:
+        try:
+            rates = collector.fetch_currencies(base, quotes)
+            storage.save_currency_rates(rates)
+
+        except Exception as error:
+            errors.append({
+                "category": "external",
+                "symbol": f"fx:{base}",
+                "error": str(error),
+            })
+            print(
+                f"[ERROR] external fx:{base}: {error}",
+                file=sys.stderr,
+            )
+
+    index_config = config.get("indices", {})
+    index_symbols = index_config.get("symbols", [])
+
+    if not args.offline:
+        for symbol in index_symbols:
+            try:
+                item = collector.fetch_index(symbol, now_ms)
+                storage.save_market_indices([item])
+
+            except Exception as error:
+                errors.append({
+                    "category": "external",
+                    "symbol": f"index:{symbol}",
+                    "error": str(error),
+                })
+                print(
+                    f"[ERROR] external index:{symbol}: {error}",
+                    file=sys.stderr,
+                )
+
+    news = storage.load_news(report_limit)
+
+    currencies = []
+    if base:
+        currencies = [
+            item
+            for item in storage.load_currency_rates(base)
+            if item.quote in quotes
+        ]
+
+    indices = [
+        item
+        for item in storage.load_market_indices()
+        if item.symbol in index_symbols
+    ]
+
+    return {
+        "news": news,
+        "currencies": currencies,
+        "indices": indices,
+    }
+
+
 def main() -> int:
 
     parser = argparse.ArgumentParser(
@@ -78,6 +175,7 @@ def main() -> int:
 
     storage = SQLiteRepository(config["database"])
     collector = BybitCollector()
+    external_collector = ExternalCollector()
 
     results = []
     errors = []
@@ -126,6 +224,10 @@ def main() -> int:
                         file=sys.stderr,
                     )
 
+        external = collect_external(
+            args, config, storage, external_collector, errors
+        )
+
     finally:
         storage.close()
 
@@ -133,9 +235,13 @@ def main() -> int:
         results,
         errors,
         config["reports_directory"],
+        external=external,
     )
 
     print()
+    print(f"Новости: {len(external['news'])}")
+    print(f"Курсы валют: {len(external['currencies'])}")
+    print(f"Индексы: {len(external['indices'])}")
     print(f"JSON: {json_file}")
     print(f"Markdown: {md_file}")
     print(f"Успешно: {len(results)}")

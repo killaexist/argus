@@ -1,14 +1,64 @@
 """Формирование отчётов и контекстных пакетов."""
 
 import json
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from pathlib import Path
+
+
+def _iso(timestamp_ms: int) -> str:
+    return datetime.fromtimestamp(
+        timestamp_ms / 1000,
+        tz=UTC,
+    ).isoformat()
+
+
+def _serialize_external(external: dict | None) -> dict:
+    external = external or {}
+
+    return {
+        "news": [
+            {
+                "source": item.source,
+                "title": item.title,
+                "link": item.link,
+                "summary": item.summary,
+                "published_at": _iso(item.published_at_ms),
+            }
+            for item in external.get("news", [])
+        ],
+        "currencies": [
+            {
+                "base": item.base,
+                "quote": item.quote,
+                "rate": str(item.rate),
+                "source": item.source,
+                "updated_at": _iso(item.timestamp_ms),
+            }
+            for item in external.get("currencies", [])
+        ],
+        "indices": [
+            {
+                "symbol": item.symbol,
+                "name": item.name,
+                "price": str(item.price),
+                "change_percent": item.change_percent,
+                "source": item.source,
+                "as_of": item.as_of,
+            }
+            for item in external.get("indices", [])
+        ],
+    }
+
+
+def _cell(value: object) -> str:
+    return str(value).replace("|", "/").replace("\n", " ")
 
 
 def export_report(
     results: list[dict],
     errors: list[dict],
     directory: str,
+    external: dict | None = None,
 ) -> tuple[Path, Path]:
 
     folder = Path(directory)
@@ -20,11 +70,14 @@ def export_report(
     json_file = folder / f"market_{stamp}.json"
     md_file = folder / f"market_{stamp}.md"
 
+    external_payload = _serialize_external(external)
+
     payload = {
         "project": "ARGUS CORE",
         "generated_at": now.isoformat(),
         "mode": "research_only",
         "results": results,
+        "external": external_payload,
         "errors": errors,
     }
 
@@ -61,6 +114,61 @@ def export_report(
             f"| {item.get('funding_rate_last', '-')} "
             f"| {item.get('open_interest_change_percent', '-')} |"
         )
+
+    news = external_payload["news"]
+
+    if news:
+        lines.extend(["", "## Новости", ""])
+
+        for item in news:
+            line = (
+                f"- [{item['source']}] {_cell(item['title'])} "
+                f"({item['published_at']})"
+            )
+
+            if item["summary"]:
+                line += f" — {_cell(item['summary'])}"
+
+            if item["link"]:
+                line += f" {item['link']}"
+
+            lines.append(line)
+
+    currencies = external_payload["currencies"]
+
+    if currencies:
+        lines.extend([
+            "",
+            "## Курсы валют",
+            "",
+            "| База | Валюта | Курс | Источник | Обновлён |",
+            "|---|---|---:|---|---|",
+        ])
+
+        for item in currencies:
+            lines.append(
+                f"| {item['base']} | {item['quote']} "
+                f"| {item['rate']} | {item['source']} "
+                f"| {item['updated_at']} |"
+            )
+
+    indices = external_payload["indices"]
+
+    if indices:
+        lines.extend([
+            "",
+            "## Фондовые индексы",
+            "",
+            "| Тикер | Индекс | Значение | Изменение % | Дата |",
+            "|---|---|---:|---:|---|",
+        ])
+
+        for item in indices:
+            lines.append(
+                f"| {item['symbol']} | {_cell(item['name'])} "
+                f"| {item['price']} | {item['change_percent']} "
+                f"| {item['as_of']} |"
+            )
 
     lines.extend([
         "",

@@ -73,3 +73,60 @@ class OpenInterest:
 
         if not self.value.is_finite() or self.value < 0:
             raise ValueError("Некорректный открытый интерес")
+
+
+@dataclass(frozen=True, slots=True)
+class NewsItem:
+    source: str
+    title: str
+    link: str
+    summary: str
+    published_at_ms: int
+    fetched_at_ms: int
+
+    def validate(self) -> None:
+        if not self.source or not self.title:
+            raise ValueError("Некорректная новость")
+
+        if self.published_at_ms < 0 or self.fetched_at_ms < 0:
+            raise ValueError("Некорректное время новости")
+
+
+@dataclass(frozen=True, slots=True)
+class CurrencyRate:
+    base: str
+    quote: str
+    rate: Decimal
+    source: str
+    timestamp_ms: int
+
+    def validate(self) -> None:
+        if not self.base or not self.quote or not self.source:
+            raise ValueError("Некорректная валютная пара")
+
+        if not self.rate.is_finite() or self.rate <= 0:
+            raise ValueError("Некорректный курс")
+
+        if self.timestamp_ms < 0:
+            raise ValueError("Некорректное время курса")
+
+
+@dataclass(frozen=True, slots=True)
+class MarketIndex:
+    symbol: str
+    name: str
+    price: Decimal
+    change_percent: float
+    source: str
+    as_of: str
+    timestamp_ms: int
+
+    def validate(self) -> None:
+        if not self.symbol or not self.source:
+            raise ValueError("Некорректный индекс")
+
+        if not self.price.is_finite() or self.price <= 0:
+            raise ValueError("Некорректная цена индекса")
+
+        if self.timestamp_ms < 0:
+            raise ValueError("Некорректное время индекса")

@@ -6,7 +6,14 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Protocol
 
-from .domain import Candle, FundingRate, OpenInterest
+from .domain import (
+    Candle,
+    CurrencyRate,
+    FundingRate,
+    MarketIndex,
+    NewsItem,
+    OpenInterest,
+)
 
 
 class MarketRepository(Protocol):
@@ -55,6 +62,46 @@ FUNDING_SCHEMA = """
     )
 """
 
+NEWS_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS news (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source TEXT NOT NULL,
+        title TEXT NOT NULL,
+        link TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        published_at_ms INTEGER NOT NULL,
+        fetched_at_ms INTEGER NOT NULL,
+
+        UNIQUE (source, link, title)
+    )
+"""
+
+CURRENCY_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS currency_rates (
+        source TEXT NOT NULL,
+        base TEXT NOT NULL,
+        quote TEXT NOT NULL,
+        timestamp_ms INTEGER NOT NULL,
+        rate TEXT NOT NULL,
+
+        PRIMARY KEY (source, base, quote, timestamp_ms)
+    )
+"""
+
+INDICES_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS market_indices (
+        source TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        timestamp_ms INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        price TEXT NOT NULL,
+        change_percent REAL NOT NULL,
+        as_of TEXT NOT NULL,
+
+        PRIMARY KEY (source, symbol, timestamp_ms)
+    )
+"""
+
 OPEN_INTEREST_SCHEMA = """
     CREATE TABLE IF NOT EXISTS open_interest (
         symbol TEXT NOT NULL,
@@ -83,6 +130,9 @@ class SQLiteRepository:
             self.connection.execute(CANDLES_SCHEMA)
             self.connection.execute(FUNDING_SCHEMA)
             self.connection.execute(OPEN_INTEREST_SCHEMA)
+            self.connection.execute(NEWS_SCHEMA)
+            self.connection.execute(CURRENCY_SCHEMA)
+            self.connection.execute(INDICES_SCHEMA)
 
     def _migrate_candles(self) -> None:
         columns = {
@@ -258,6 +308,154 @@ class SQLiteRepository:
         return [
             OpenInterest(row[0], row[1], row[2], Decimal(row[3]))
             for row in reversed(rows)
+        ]
+
+    def save_news(self, items: list[NewsItem]) -> None:
+
+        for item in items:
+            item.validate()
+
+        with self.connection:
+            self.connection.executemany("""
+                INSERT INTO news (
+                    source, title, link, summary,
+                    published_at_ms, fetched_at_ms
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (source, link, title) DO NOTHING
+            """, [
+                (
+                    i.source,
+                    i.title,
+                    i.link,
+                    i.summary,
+                    i.published_at_ms,
+                    i.fetched_at_ms,
+                )
+                for i in items
+            ])
+
+    def load_news(self, limit: int) -> list[NewsItem]:
+
+        rows = self.connection.execute("""
+            SELECT
+                source, title, link, summary,
+                published_at_ms, fetched_at_ms
+            FROM news
+            ORDER BY published_at_ms DESC, id DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+
+        return [NewsItem(*row) for row in rows]
+
+    def count_news(self) -> int:
+        return self.connection.execute(
+            "SELECT COUNT(*) FROM news"
+        ).fetchone()[0]
+
+    def save_currency_rates(self, items: list[CurrencyRate]) -> None:
+
+        for item in items:
+            item.validate()
+
+        with self.connection:
+            self.connection.executemany("""
+                INSERT INTO currency_rates (
+                    source, base, quote, timestamp_ms, rate
+                )
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (source, base, quote, timestamp_ms)
+                DO NOTHING
+            """, [
+                (
+                    i.source,
+                    i.base,
+                    i.quote,
+                    i.timestamp_ms,
+                    str(i.rate),
+                )
+                for i in items
+            ])
+
+    def load_currency_rates(self, base: str) -> list[CurrencyRate]:
+
+        rows = self.connection.execute("""
+            SELECT
+                c.source, c.base, c.quote, c.timestamp_ms, c.rate
+            FROM currency_rates c
+            JOIN (
+                SELECT source, base, quote, MAX(timestamp_ms) AS ts
+                FROM currency_rates
+                WHERE base = ?
+                GROUP BY source, base, quote
+            ) latest
+            ON c.source = latest.source
+            AND c.base = latest.base
+            AND c.quote = latest.quote
+            AND c.timestamp_ms = latest.ts
+            ORDER BY c.quote, c.source
+        """, (base,)).fetchall()
+
+        return [
+            CurrencyRate(row[1], row[2], Decimal(row[4]), row[0], row[3])
+            for row in rows
+        ]
+
+    def save_market_indices(self, items: list[MarketIndex]) -> None:
+
+        for item in items:
+            item.validate()
+
+        with self.connection:
+            self.connection.executemany("""
+                INSERT INTO market_indices (
+                    source, symbol, timestamp_ms, name,
+                    price, change_percent, as_of
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (source, symbol, timestamp_ms) DO NOTHING
+            """, [
+                (
+                    i.source,
+                    i.symbol,
+                    i.timestamp_ms,
+                    i.name,
+                    str(i.price),
+                    i.change_percent,
+                    i.as_of,
+                )
+                for i in items
+            ])
+
+    def load_market_indices(self) -> list[MarketIndex]:
+
+        rows = self.connection.execute("""
+            SELECT
+                m.source, m.symbol, m.timestamp_ms, m.name,
+                m.price, m.change_percent, m.as_of
+            FROM market_indices m
+            JOIN (
+                SELECT source, symbol, MAX(timestamp_ms) AS ts
+                FROM market_indices
+                GROUP BY source, symbol
+            ) latest
+            ON m.source = latest.source
+            AND m.symbol = latest.symbol
+            AND m.timestamp_ms = latest.ts
+            ORDER BY m.symbol, m.source
+        """).fetchall()
+
+        return [
+            MarketIndex(
+                row[1],
+                row[3],
+                Decimal(row[4]),
+                row[5],
+                row[0],
+                row[6],
+                row[2],
+            )
+            for row in rows
         ]
 
     def close(self) -> None:

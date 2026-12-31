@@ -39,3 +39,44 @@ def validate_config(config: dict) -> None:
 
     if not isinstance(limit, int) or not 21 <= limit <= 999:
         raise ValueError("candle_limit должен быть между 21 и 999")
+
+    _validate_external(config)
+
+
+def _validate_external(config: dict) -> None:
+
+    news = config.get("news")
+
+    if news is not None:
+        feeds = news.get("feeds")
+
+        if not isinstance(feeds, list):
+            raise ValueError("news.feeds должен быть списком")
+
+        for feed in feeds:
+            if (
+                not isinstance(feed, dict)
+                or not feed.get("source")
+                or not str(feed.get("url", "")).startswith("http")
+            ):
+                raise ValueError("Некорректный RSS-источник")
+
+    currencies = config.get("currencies")
+
+    if currencies is not None:
+        quotes = currencies.get("quotes")
+
+        if (
+            not isinstance(quotes, list)
+            or not quotes
+            or not currencies.get("base")
+        ):
+            raise ValueError("Некорректные настройки валют")
+
+    indices = config.get("indices")
+
+    if indices is not None:
+        symbols = indices.get("symbols")
+
+        if not isinstance(symbols, list) or not symbols:
+            raise ValueError("Некорректные настройки индексов")

@@ -14,6 +14,7 @@
 
 - Закрытые свечи spot и linear
 - Funding rate и открытый интерес для linear
+- Новости из RSS-лент, курсы валют и фондовые индексы
 - Хранение в SQLite (`data/argus.sqlite3`)
 
 ## Запуск
