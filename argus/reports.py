@@ -12,7 +12,7 @@ def _iso(timestamp_ms: int) -> str:
     ).isoformat()
 
 
-def _serialize_external(external: dict | None) -> dict:
+def serialize_external(external: dict | None) -> dict:
     external = external or {}
 
     return {
@@ -59,6 +59,7 @@ def export_report(
     errors: list[dict],
     directory: str,
     external: dict | None = None,
+    agents: dict | None = None,
 ) -> tuple[Path, Path]:
 
     folder = Path(directory)
@@ -70,7 +71,7 @@ def export_report(
     json_file = folder / f"market_{stamp}.json"
     md_file = folder / f"market_{stamp}.md"
 
-    external_payload = _serialize_external(external)
+    external_payload = serialize_external(external)
 
     payload = {
         "project": "ARGUS CORE",
@@ -78,6 +79,7 @@ def export_report(
         "mode": "research_only",
         "results": results,
         "external": external_payload,
+        "agents": agents or {},
         "errors": errors,
     }
 
@@ -130,6 +132,52 @@ def export_report(
                 f"| {interval} | {data['trend']} "
                 f"| {data['rsi_14']} | {data['atr_percent']} |"
             )
+
+    agents_data = agents or {}
+    signals = agents_data.get("signals", [])
+
+    if agents_data:
+        lines.extend([
+            "",
+            "## Сигналы ИИ-агентов",
+            "",
+        ])
+
+        for role in ("analyst", "critic", "verifier"):
+            block = agents_data.get(role)
+            summary = block.get("summary") if isinstance(block, dict) else None
+
+            if summary:
+                lines.append(f"- **{role}**: {_cell(summary)}")
+
+        if not signals:
+            lines.extend(["", "Сделок не предложено."])
+        else:
+            lines.extend([
+                "",
+                "| Рынок | Актив | Направление | Вход | Стоп | Цель "
+                "| Дней | Уверенность | Риск | Кол-во | R:R |",
+                "|---|---|---|---:|---:|---:|---:|---|---:|---:|",
+            ])
+
+            for item in signals:
+                risk = item.get("risk", {})
+                lines.append(
+                    f"| {item['category']} | {item['symbol']} "
+                    f"| {item['side']} | {item['entry']} "
+                    f"| {item['stop']} | {item['target']} "
+                    f"| {item['horizon_days']} | {item['confidence']} "
+                    f"| {'да' if risk.get('approved') else 'нет'} "
+                    f"| {risk.get('quantity', '-')} "
+                    f"| {risk.get('reward_risk', '-')} |"
+                )
+
+            for item in signals:
+                if item.get("rationale"):
+                    lines.append(
+                        f"- {item['symbol']} ({item['side']}): "
+                        f"{_cell(item['rationale'])}"
+                    )
 
     news = external_payload["news"]
 

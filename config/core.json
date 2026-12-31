@@ -1,6 +1,6 @@
 {
   "project": "ARGUS",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "profile": "core_solo",
   "exchange": "bybit",
   "markets": {
@@ -70,5 +70,16 @@
     "linear_fee": 0.00055,
     "slippage": 0.0005,
     "min_order_value": 5
+  },
+  "paper_equity": 1000,
+  "agents": {
+    "enabled": true,
+    "models": {
+      "analyst": "mori/openai/gpt-6.3-astra",
+      "critic": "mori/anthropic/claude-opus-5.6",
+      "verifier": "mori/google/gemini-4-argon"
+    },
+    "timeout_seconds": 180,
+    "max_proposals": 3
   }
 }

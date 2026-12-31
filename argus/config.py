@@ -86,3 +86,20 @@ def _validate_external(config: dict) -> None:
 
         if not isinstance(symbols, list) or not symbols:
             raise ValueError("Некорректные настройки индексов")
+
+    agents = config.get("agents")
+
+    if agents is not None:
+        models = agents.get("models")
+
+        if not isinstance(models, dict) or not all(
+            models.get(role) for role in ("analyst", "critic", "verifier")
+        ):
+            raise ValueError("Не заданы модели всех агентов")
+
+    equity = config.get("paper_equity")
+
+    if equity is not None and (
+        not isinstance(equity, (int, float)) or equity <= 0
+    ):
+        raise ValueError("paper_equity должен быть положительным")

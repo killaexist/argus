@@ -5,6 +5,7 @@ import sys
 import time
 
 from . import __version__
+from .agents import run_pipeline
 from .analytics import analyze, analyze_derivatives
 from .bybit import BybitCollector
 from .config import load_config
@@ -12,6 +13,7 @@ from .external import ExternalCollector
 from .indicators import build_features
 from .reports import export_report
 from .storage import SQLiteRepository
+from decimal import Decimal
 
 
 def collect_candles(
@@ -182,6 +184,12 @@ def main() -> int:
         help="Использовать ранее сохранённые данные",
     )
 
+    parser.add_argument(
+        "--no-agents",
+        action="store_true",
+        help="Не запускать ИИ-агентов",
+    )
+
     args = parser.parse_args()
 
     config = load_config(args.config)
@@ -251,6 +259,30 @@ def main() -> int:
             args, config, storage, external_collector, errors
         )
 
+        agents = None
+        agents_config = config.get("agents", {})
+
+        if agents_config.get("enabled", True) and not args.no_agents:
+            try:
+                pipeline_config = dict(agents_config)
+                pipeline_config["risk"] = config.get("risk", {})
+                agents = run_pipeline(
+                    results,
+                    external,
+                    pipeline_config,
+                    Decimal(str(config.get("paper_equity", 1000))),
+                )
+            except Exception as error:
+                errors.append({
+                    "category": "agents",
+                    "symbol": "pipeline",
+                    "error": str(error),
+                })
+                print(
+                    f"[ERROR] agents pipeline: {error}",
+                    file=sys.stderr,
+                )
+
     finally:
         storage.close()
 
@@ -259,12 +291,14 @@ def main() -> int:
         errors,
         config["reports_directory"],
         external=external,
+        agents=agents,
     )
 
     print()
     print(f"Новости: {len(external['news'])}")
     print(f"Курсы валют: {len(external['currencies'])}")
     print(f"Индексы: {len(external['indices'])}")
+    print(f"Сигналы ИИ: {len((agents or {}).get('signals', []))}")
     print(f"JSON: {json_file}")
     print(f"Markdown: {md_file}")
     print(f"Успешно: {len(results)}")

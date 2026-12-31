@@ -16,6 +16,7 @@
 - Funding rate и открытый интерес для linear
 - RSI, ATR, EMA и тренд на 5 мин, 1 ч и 4 ч
 - Риск-движок: комиссии, funding, лимиты убытка, горизонт до 14 дней
+- ИИ-агенты через Mozg CLI: Аналитик → Критик → Проверяющий
 - Новости из RSS-лент, курсы валют и фондовые индексы
 - Хранение в SQLite (`data/argus.sqlite3`)
 
@@ -24,7 +25,10 @@
 ```bash
 python3 -m argus
 python3 -m argus --offline
+python3 -m argus --offline --no-agents
 ```
+
+Модели агентов задаются в `config/core.json` в блоке `agents.models`.
 
 ## Тесты
 
