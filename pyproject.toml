@@ -1,0 +1,12 @@
+[project]
+name = "argus-core"
+version = "0.1.0"
+description = "Local cryptocurrency market research platform"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.ruff]
+line-length = 88
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
