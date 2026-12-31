@@ -103,3 +103,40 @@ def _validate_external(config: dict) -> None:
         not isinstance(equity, (int, float)) or equity <= 0
     ):
         raise ValueError("paper_equity должен быть положительным")
+
+    paper = config.get("paper")
+
+    if paper is not None:
+        for key in (
+            "evaluation_interval_minutes",
+            "evaluation_limit",
+            "pending_ttl_hours",
+            "min_calibration_samples",
+        ):
+            value = paper.get(key)
+
+            if value is not None and (
+                not isinstance(value, int) or value <= 0
+            ):
+                raise ValueError(f"Некорректный параметр paper.{key}")
+
+    backtest = config.get("backtest")
+
+    if backtest is not None:
+        horizon = backtest.get("horizon_days", 7)
+
+        if not isinstance(horizon, int) or not 1 <= horizon <= 14:
+            raise ValueError("backtest.horizon_days должен быть 1-14")
+
+        for key in (
+            "interval_minutes",
+            "history_limit",
+            "min_history",
+            "min_calibration_samples",
+        ):
+            value = backtest.get(key)
+
+            if value is not None and (
+                not isinstance(value, int) or value <= 0
+            ):
+                raise ValueError(f"Некорректный параметр backtest.{key}")

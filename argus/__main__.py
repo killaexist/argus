@@ -7,10 +7,12 @@ import time
 from . import __version__
 from .agents import run_pipeline
 from .analytics import analyze, analyze_derivatives
+from .backtest import run_backtest
 from .bybit import BybitCollector
 from .config import load_config
 from .external import ExternalCollector
 from .indicators import build_features
+from .paper import PaperEngine, write_monthly_reports
 from .reports import export_report
 from .storage import SQLiteRepository
 from decimal import Decimal
@@ -259,6 +261,26 @@ def main() -> int:
             args, config, storage, external_collector, errors
         )
 
+        now_ms = int(time.time() * 1000)
+        paper_engine = None
+        paper = None
+
+        if config.get("paper", {}).get("enabled", True):
+            try:
+                paper_engine = PaperEngine(storage, config, now_ms)
+                paper_engine.update_positions(now_ms)
+            except Exception as error:
+                errors.append({
+                    "category": "paper",
+                    "symbol": "engine",
+                    "error": str(error),
+                })
+                print(f"[ERROR] paper engine: {error}", file=sys.stderr)
+
+        account = (
+            paper_engine.account_state(now_ms) if paper_engine else None
+        )
+
         agents = None
         agents_config = config.get("agents", {})
 
@@ -271,6 +293,7 @@ def main() -> int:
                     external,
                     pipeline_config,
                     Decimal(str(config.get("paper_equity", 1000))),
+                    account=account,
                 )
             except Exception as error:
                 errors.append({
@@ -283,6 +306,78 @@ def main() -> int:
                     file=sys.stderr,
                 )
 
+        if paper_engine:
+            for signal in (agents or {}).get("signals", []):
+                try:
+                    paper_engine.register_signal(signal, now_ms)
+                except Exception as error:
+                    errors.append({
+                        "category": "paper",
+                        "symbol": signal.get("symbol", "signal"),
+                        "error": str(error),
+                    })
+                    print(
+                        f"[ERROR] paper signal: {error}",
+                        file=sys.stderr,
+                    )
+
+            try:
+                paper = paper_engine.report(now_ms)
+                write_monthly_reports(
+                    config["reports_directory"],
+                    paper["trades"],
+                    Decimal(paper["initial_equity"]),
+                    int(config.get("paper", {}).get(
+                        "min_calibration_samples", 10
+                    )),
+                    now_ms,
+                )
+            except Exception as error:
+                errors.append({
+                    "category": "paper",
+                    "symbol": "report",
+                    "error": str(error),
+                })
+                print(f"[ERROR] paper report: {error}", file=sys.stderr)
+
+        backtest = None
+        backtest_config = config.get("backtest", {})
+
+        if backtest_config.get("enabled", True):
+            try:
+                interval = int(
+                    backtest_config.get("interval_minutes", 240)
+                )
+                history_limit = int(
+                    backtest_config.get("history_limit", 500)
+                )
+                min_history = int(
+                    backtest_config.get("min_history", 60)
+                )
+                candles_by_key = {}
+
+                for category, symbols in config["markets"].items():
+                    for symbol in symbols:
+                        candles = storage.load(
+                            symbol, interval, history_limit, category
+                        )
+
+                        if len(candles) >= min_history:
+                            candles_by_key[(symbol, category)] = candles
+
+                backtest = run_backtest(
+                    candles_by_key,
+                    config,
+                    Decimal(str(config.get("paper_equity", 1000))),
+                )
+            except Exception as error:
+                errors.append({
+                    "category": "backtest",
+                    "symbol": "engine",
+                    "error": str(error),
+                })
+                print(f"[ERROR] backtest: {error}", file=sys.stderr)
+
     finally:
         storage.close()
 
@@ -292,6 +387,8 @@ def main() -> int:
         config["reports_directory"],
         external=external,
         agents=agents,
+        paper=paper,
+        backtest=backtest,
     )
 
     print()
@@ -299,6 +396,21 @@ def main() -> int:
     print(f"Курсы валют: {len(external['currencies'])}")
     print(f"Индексы: {len(external['indices'])}")
     print(f"Сигналы ИИ: {len((agents or {}).get('signals', []))}")
+    if paper:
+        account_info = paper["account"]
+        print(
+            f"Paper: капитал {account_info['equity']}, "
+            f"сделок {paper['summary']['trades']}, "
+            f"открыто {account_info['open_positions']}, "
+            f"ожидает {account_info['pending_orders']}"
+        )
+    if backtest:
+        summary = backtest["summary"]
+        print(
+            f"Бэктест: сделок {summary['trades']}, "
+            f"win rate {summary['win_rate_percent']}%, "
+            f"PnL {summary['net_pnl']}"
+        )
     print(f"JSON: {json_file}")
     print(f"Markdown: {md_file}")
     print(f"Успешно: {len(results)}")

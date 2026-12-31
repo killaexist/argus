@@ -54,12 +54,132 @@ def _cell(value: object) -> str:
     return str(value).replace("|", "/").replace("\n", " ")
 
 
+def _append_summary(lines: list[str], summary: dict) -> None:
+    lines.extend([
+        "",
+        "| Метрика | Значение |",
+        "|---|---:|",
+        f"| Сделок | {summary.get('trades', 0)} |",
+        f"| Win rate % | {summary.get('win_rate_percent', 0)} |",
+        f"| Чистый PnL | {summary.get('net_pnl', '0')} |",
+        f"| Комиссии и проскальзывание | {summary.get('fees', '0')} |",
+        f"| Funding | {summary.get('funding', '0')} |",
+        f"| Profit factor | {summary.get('profit_factor')} |",
+        f"| Макс. просадка | {summary.get('max_drawdown', '0')} "
+        f"({summary.get('max_drawdown_percent', 0)}%) |",
+        f"| Итоговый капитал | {summary.get('ending_equity', '0')} |",
+    ])
+
+
+def _append_monthly(lines: list[str], monthly: dict) -> None:
+    if not monthly:
+        return
+
+    lines.extend([
+        "",
+        "| Месяц | Сделок | Win rate % | Чистый PnL | Просадка % |",
+        "|---|---:|---:|---:|---:|",
+    ])
+
+    for month, item in monthly.items():
+        lines.append(
+            f"| {month} | {item['trades']} "
+            f"| {item['win_rate_percent']} | {item['net_pnl']} "
+            f"| {item['max_drawdown_percent']} |"
+        )
+
+
+def _append_calibration(lines: list[str], data: dict) -> None:
+    if not data:
+        return
+
+    lines.extend([
+        "",
+        "| Уверенность | Сделок | Win rate % | Средний PnL | Статус |",
+        "|---|---:|---:|---:|---|",
+    ])
+
+    for level in ("high", "medium", "low"):
+        item = data.get(level)
+
+        if not item:
+            continue
+
+        lines.append(
+            f"| {level} | {item['trades']} "
+            f"| {item['win_rate_percent']} | {item['avg_net_pnl']} "
+            f"| {item['status']} |"
+        )
+
+    lines.append("")
+    lines.append(
+        "Калибровка: "
+        + ("согласована" if data.get("calibrated")
+           else "недостаточно данных или требует проверки")
+    )
+
+
+def _append_paper(lines: list[str], paper: dict) -> None:
+    account = paper.get("account", {})
+    lines.extend([
+        "",
+        "## Paper Trading",
+        "",
+        f"Капитал: {account.get('equity', '0')} "
+        f"(начальный {paper.get('initial_equity', '0')}), "
+        f"реализованный PnL: {account.get('realized_pnl', '0')}, "
+        f"экспозиция: {account.get('exposure', '0')}.",
+    ])
+    _append_summary(lines, paper.get("summary", {}))
+    active = paper.get("active", [])
+
+    if active:
+        lines.extend([
+            "",
+            "### Активные позиции и заявки",
+            "",
+            "| Статус | Рынок | Актив | Направление | Вход | Стоп "
+            "| Цель | Кол-во | Уверенность |",
+            "|---|---|---|---|---:|---:|---:|---:|---|",
+        ])
+
+        for item in active:
+            lines.append(
+                f"| {item['status']} | {item['category']} "
+                f"| {item['symbol']} | {item['side']} "
+                f"| {item['entry']} | {item['stop']} "
+                f"| {item['target']} | {item['quantity']} "
+                f"| {item['confidence']} |"
+            )
+
+    _append_monthly(lines, paper.get("monthly", {}))
+    _append_calibration(lines, paper.get("calibration", {}))
+
+
+def _append_backtest(lines: list[str], backtest: dict) -> None:
+    lines.extend([
+        "",
+        "## Бэктест",
+        "",
+        f"Интервал: {backtest.get('interval_minutes')} мин, "
+        f"инструменты: {', '.join(backtest.get('symbols', []))}.",
+        "",
+        "Детерминированная трендовая стратегия. Прошлые результаты "
+        "не гарантируют будущую прибыль.",
+    ])
+    _append_summary(lines, backtest.get("summary", {}))
+    _append_monthly(lines, backtest.get("monthly", {}))
+    _append_calibration(lines, backtest.get("calibration", {}))
+
+
 def export_report(
     results: list[dict],
     errors: list[dict],
     directory: str,
     external: dict | None = None,
     agents: dict | None = None,
+    paper: dict | None = None,
+    backtest: dict | None = None,
 ) -> tuple[Path, Path]:
 
     folder = Path(directory)
@@ -80,6 +200,8 @@ def export_report(
         "results": results,
         "external": external_payload,
         "agents": agents or {},
+        "paper": paper or {},
+        "backtest": backtest or {},
         "errors": errors,
     }
 
@@ -178,6 +300,12 @@ def export_report(
                         f"- {item['symbol']} ({item['side']}): "
                         f"{_cell(item['rationale'])}"
                     )
+
+    if paper:
+        _append_paper(lines, paper)
+
+    if backtest:
+        _append_backtest(lines, backtest)
 
     news = external_payload["news"]
 

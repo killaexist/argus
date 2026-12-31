@@ -1,6 +1,6 @@
 {
   "project": "ARGUS",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "profile": "core_solo",
   "exchange": "bybit",
   "markets": {
@@ -16,7 +16,7 @@
     ]
   },
   "interval_minutes": 5,
-  "candle_limit": 200,
+  "candle_limit": 500,
   "funding_limit": 30,
   "open_interest_limit": 50,
   "news": {
@@ -81,5 +81,21 @@
     },
     "timeout_seconds": 180,
     "max_proposals": 3
+  },
+  "paper": {
+    "enabled": true,
+    "evaluation_interval_minutes": 60,
+    "evaluation_limit": 500,
+    "pending_ttl_hours": 48,
+    "min_calibration_samples": 10
+  },
+  "backtest": {
+    "enabled": true,
+    "interval_minutes": 240,
+    "history_limit": 500,
+    "min_history": 60,
+    "horizon_days": 7,
+    "funding_rate": 0.0001,
+    "min_calibration_samples": 10
   }
 }

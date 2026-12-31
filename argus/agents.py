@@ -199,6 +199,7 @@ def _build_signal(
     decision: dict,
     limits: RiskLimits,
     account: AccountState,
+    funding_rate: Decimal = Decimal(0),
 ) -> dict:
     confidence = decision.get("confidence")
 
@@ -214,6 +215,7 @@ def _build_signal(
         "target": str(proposal["target"]),
         "horizon_days": int(proposal["horizon_days"]),
         "confidence": confidence,
+        "funding_rate": str(funding_rate),
         "rationale": str(proposal.get("rationale", "")),
         "risks": [str(risk) for risk in proposal.get("risks", [])],
         "verifier_reasons": [
@@ -230,6 +232,7 @@ def _build_signal(
             stop=Decimal(signal["stop"]),
             target=Decimal(signal["target"]),
             horizon_days=signal["horizon_days"],
+            funding_rate=funding_rate,
         )
         risk = evaluate(idea, account, limits)
     except Exception as error:
@@ -259,6 +262,7 @@ def run_pipeline(
     config: dict,
     equity: Decimal = Decimal("1000"),
     client: MozgClient | None = None,
+    account: AccountState | None = None,
 ) -> dict:
 
     models = config.get("models", {})
@@ -277,6 +281,12 @@ def run_pipeline(
     }
     allowed = {
         (item["symbol"], item.get("category", "spot"))
+        for item in results
+    }
+    funding_map = {
+        (item["symbol"], item.get("category", "spot")): Decimal(
+            str(item.get("funding_rate_last") or 0)
+        )
         for item in results
     }
 
@@ -326,7 +336,7 @@ def run_pipeline(
             decision_map[key] = decision
 
     limits = RiskLimits.from_config(config.get("risk", {}))
-    account = AccountState(equity)
+    account = account or AccountState(equity)
     signals = []
 
     for proposal in proposals:
@@ -343,9 +353,27 @@ def run_pipeline(
         if str(decision.get("decision", "")).lower() != "approved":
             continue
 
-        signals.append(
-            _build_signal(proposal, decision, limits, account)
+        signal = _build_signal(
+            proposal,
+            decision,
+            limits,
+            account,
+            funding_map.get(
+                (proposal["symbol"], proposal["category"]),
+                Decimal(0),
+            ),
         )
+        signals.append(signal)
+
+        if signal.get("executable"):
+            account = AccountState(
+                account.equity,
+                account.exposure
+                + Decimal(signal["risk"]["position_value"]),
+                account.open_positions + 1,
+                account.daily_pnl,
+                account.monthly_pnl,
+            )
 
     pipeline["critic"] = critic
     pipeline["verifier"] = verifier

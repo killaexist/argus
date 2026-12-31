@@ -102,6 +102,42 @@ INDICES_SCHEMA = """
     )
 """
 
+PAPER_ACCOUNT_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS paper_account (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        initial_equity TEXT NOT NULL,
+        created_at_ms INTEGER NOT NULL
+    )
+"""
+
+PAPER_POSITIONS_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS paper_positions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at_ms INTEGER NOT NULL,
+        opened_at_ms INTEGER,
+        closed_at_ms INTEGER,
+        symbol TEXT NOT NULL,
+        category TEXT NOT NULL,
+        side TEXT NOT NULL,
+        confidence TEXT NOT NULL,
+        entry TEXT NOT NULL,
+        stop TEXT NOT NULL,
+        target TEXT NOT NULL,
+        quantity TEXT NOT NULL,
+        horizon_days INTEGER NOT NULL,
+        funding_rate TEXT NOT NULL DEFAULT '0',
+        fee_rate TEXT NOT NULL,
+        slippage TEXT NOT NULL,
+        status TEXT NOT NULL,
+        exit_price TEXT,
+        close_reason TEXT NOT NULL DEFAULT '',
+        gross_pnl TEXT NOT NULL DEFAULT '0',
+        fees TEXT NOT NULL DEFAULT '0',
+        funding TEXT NOT NULL DEFAULT '0',
+        net_pnl TEXT NOT NULL DEFAULT '0'
+    )
+"""
+
 OPEN_INTEREST_SCHEMA = """
     CREATE TABLE IF NOT EXISTS open_interest (
         symbol TEXT NOT NULL,
@@ -133,6 +169,8 @@ class SQLiteRepository:
             self.connection.execute(NEWS_SCHEMA)
             self.connection.execute(CURRENCY_SCHEMA)
             self.connection.execute(INDICES_SCHEMA)
+            self.connection.execute(PAPER_ACCOUNT_SCHEMA)
+            self.connection.execute(PAPER_POSITIONS_SCHEMA)
 
     def _migrate_candles(self) -> None:
         columns = {
