@@ -18,6 +18,7 @@
 - Риск-движок: комиссии, funding, лимиты убытка, горизонт до 14 дней
 - ИИ-агенты через Mozg CLI: Аналитик → Критик → Проверяющий
 - Paper trading, бэктест на 4ч-свечах, месячные отчёты и калибровка уверенности
+- Bybit Testnet: подписанный клиент, лимитные ордера только после CONFIRM
 - Новости из RSS-лент, курсы валют и фондовые индексы
 - Хранение в SQLite (`data/argus.sqlite3`)
 
@@ -36,3 +37,17 @@ python3 -m argus --offline --no-agents
 ```bash
 python3 -m unittest discover -s tests
 ```
+
+## Bybit Testnet
+
+Ключи хранятся в `.env` (`BYBIT_TESTNET_API_KEY`, `BYBIT_TESTNET_API_SECRET`).
+Также поддерживаются `BYBIT_API_KEY`/`BYBIT_API_SECRET` при `BYBIT_TESTNET=true`.
+Если у ключа включена IP-привязка, текущий IP должен быть в белом списке Bybit.
+
+```bash
+python3 -m argus --testnet-status
+python3 -m argus --testnet-execute
+```
+
+Для отправки ордеров нужно включить `testnet_execution: true` в `config/core.json`
+и вручную ввести `CONFIRM` по каждому ордеру. Mainnet отключён в коде.

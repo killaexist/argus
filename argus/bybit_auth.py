@@ -1,0 +1,227 @@
+"""Подписанный клиент Bybit V5 исключительно для testnet."""
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import time
+
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+
+TESTNET_BASE_URL = "https://api-testnet.bybit.com"
+ALLOWED_CATEGORIES = ("spot", "linear")
+
+
+def load_env(path: str = ".env") -> dict:
+    file = Path(path)
+    loaded = {}
+
+    if not file.exists():
+        return loaded
+
+    for raw_line in file.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+
+        if not line or line.startswith("#"):
+            continue
+
+        if line.startswith("export "):
+            line = line[7:].strip()
+
+        if "=" not in line:
+            continue
+
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip("\"").strip("'")
+
+        if not key:
+            continue
+
+        os.environ.setdefault(key, value)
+        loaded[key] = value
+
+    return loaded
+
+
+class BybitTestnetClient:
+
+    BASE_URL = TESTNET_BASE_URL
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        api_secret: str | None = None,
+        recv_window: int = 5000,
+        timeout: int = 12,
+    ):
+        self.api_key = api_key or os.getenv("BYBIT_TESTNET_API_KEY", "")
+        self.api_secret = api_secret or os.getenv(
+            "BYBIT_TESTNET_API_SECRET", ""
+        )
+        testnet_flag = os.getenv("BYBIT_TESTNET", "").lower() in (
+            "1", "true", "yes", "on"
+        )
+
+        if (
+            (not self.api_key or not self.api_secret)
+            and testnet_flag
+        ):
+            self.api_key = self.api_key or os.getenv("BYBIT_API_KEY", "")
+            self.api_secret = self.api_secret or os.getenv(
+                "BYBIT_API_SECRET", ""
+            )
+
+        if not self.api_key or not self.api_secret:
+            raise RuntimeError(
+                "Нужны BYBIT_TESTNET_API_KEY/SECRET в .env "
+                "или BYBIT_API_KEY/SECRET при BYBIT_TESTNET=true"
+            )
+
+        self.recv_window = int(recv_window)
+        self.timeout = int(timeout)
+
+    @staticmethod
+    def _check_symbol(symbol: str) -> None:
+        if not re.fullmatch(r"[A-Z0-9]{2,30}", symbol):
+            raise ValueError("Некорректный символ")
+
+    @staticmethod
+    def _check_category(category: str) -> None:
+        if category not in ALLOWED_CATEGORIES:
+            raise ValueError("Допускаются только spot и linear")
+
+    def signature(self, timestamp: str, payload: str) -> str:
+        message = (
+            timestamp
+            + self.api_key
+            + str(self.recv_window)
+            + payload
+        ).encode("utf-8")
+
+        return hmac.new(
+            self.api_secret.encode("utf-8"),
+            message,
+            hashlib.sha256,
+        ).hexdigest()
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        params: dict | None = None,
+        body: dict | None = None,
+    ) -> dict:
+        method = method.upper()
+
+        if method == "GET":
+            payload = urlencode(params or {})
+            url = f"{self.BASE_URL}{path}"
+
+            if payload:
+                url += f"?{payload}"
+
+            data = None
+        elif method == "POST":
+            payload = json.dumps(
+                body or {},
+                separators=(",", ":"),
+                ensure_ascii=False,
+            )
+            url = f"{self.BASE_URL}{path}"
+            data = payload.encode("utf-8")
+        else:
+            raise ValueError("Неподдерживаемый HTTP-метод")
+
+        timestamp = str(int(time.time() * 1000))
+        headers = {
+            "X-BAPI-API-KEY": self.api_key,
+            "X-BAPI-SIGN": self.signature(timestamp, payload),
+            "X-BAPI-TIMESTAMP": timestamp,
+            "X-BAPI-RECV-WINDOW": str(self.recv_window),
+            "Content-Type": "application/json",
+            "User-Agent": "ARGUS-Core/0.7.0",
+        }
+        request = Request(url, data=data, headers=headers, method=method)
+
+        try:
+            with urlopen(request, timeout=self.timeout) as response:
+                result = json.load(response)
+        except HTTPError as error:
+            try:
+                detail = json.loads(error.read().decode("utf-8"))
+                message = detail.get("retMsg", str(error))
+            except (ValueError, UnicodeDecodeError):
+                message = str(error)
+
+            raise RuntimeError(f"Bybit testnet HTTP {error.code}: {message}")
+        except (URLError, TimeoutError) as error:
+            raise RuntimeError(f"Bybit testnet недоступен: {error}")
+
+        if not isinstance(result, dict):
+            raise RuntimeError("Некорректный ответ Bybit testnet")
+
+        if result.get("retCode") != 0:
+            raise RuntimeError(
+                f"Bybit testnet {result.get('retCode')}: "
+                f"{result.get('retMsg', 'unknown error')}"
+            )
+
+        return result.get("result", {})
+
+    def api_info(self) -> dict:
+        return self._request("GET", "/v5/user/query-api")
+
+    def wallet_balance(self, account_type: str = "UNIFIED") -> dict:
+        return self._request(
+            "GET",
+            "/v5/account/wallet-balance",
+            {"accountType": account_type},
+        )
+
+    def instrument(self, symbol: str, category: str) -> dict:
+        self._check_symbol(symbol)
+        self._check_category(category)
+        result = self._request(
+            "GET",
+            "/v5/market/instruments-info",
+            {"category": category, "symbol": symbol},
+        )
+        items = result.get("list", [])
+
+        if not items:
+            raise RuntimeError(f"Инструмент не найден: {category} {symbol}")
+
+        return items[0]
+
+    def set_leverage(self, symbol: str, leverage: int = 1) -> dict:
+        self._check_symbol(symbol)
+
+        if leverage != 1:
+            raise ValueError("На linear допускается только плечо 1x")
+
+        return self._request("POST", "/v5/position/set-leverage", body={
+            "category": "linear",
+            "symbol": symbol,
+            "buyLeverage": "1",
+            "sellLeverage": "1",
+        })
+
+    def create_order(self, order: dict) -> dict:
+        category = order.get("category", "")
+        symbol = order.get("symbol", "")
+        self._check_category(category)
+        self._check_symbol(symbol)
+
+        if order.get("orderType") != "Limit":
+            raise ValueError("Допускаются только лимитные ордера")
+
+        if order.get("side") not in ("Buy", "Sell"):
+            raise ValueError("Некорректное направление ордера")
+
+        return self._request("POST", "/v5/order/create", body=order)

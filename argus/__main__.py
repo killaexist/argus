@@ -1,6 +1,7 @@
 """Точка входа ARGUS CORE."""
 
 import argparse
+import json
 import sys
 import time
 
@@ -10,6 +11,7 @@ from .analytics import analyze, analyze_derivatives
 from .backtest import run_backtest
 from .bybit import BybitCollector
 from .config import load_config
+from .execution import execute_signals, testnet_status
 from .external import ExternalCollector
 from .indicators import build_features
 from .paper import PaperEngine, write_monthly_reports
@@ -192,9 +194,37 @@ def main() -> int:
         help="Не запускать ИИ-агентов",
     )
 
+    parser.add_argument(
+        "--testnet-status",
+        action="store_true",
+        help="Проверить подключение к Bybit testnet (только чтение)",
+    )
+
+    parser.add_argument(
+        "--testnet-execute",
+        action="store_true",
+        help="Отправить сигналы на testnet после ручного CONFIRM",
+    )
+
     args = parser.parse_args()
 
     config = load_config(args.config)
+
+    if args.testnet_status:
+        try:
+            status = testnet_status()
+            print(json.dumps(status, ensure_ascii=False, indent=2))
+            return 0
+        except Exception as error:
+            print(f"[ERROR] testnet: {error}", file=sys.stderr)
+            return 1
+
+    if args.testnet_execute and args.offline:
+        print(
+            "[ERROR] Для testnet-исполнения нужен онлайн-запуск",
+            file=sys.stderr,
+        )
+        return 2
 
     print(f"ARGUS CORE v{__version__}")
     print(f"Профиль: {config['profile']}")
@@ -378,6 +408,22 @@ def main() -> int:
                 })
                 print(f"[ERROR] backtest: {error}", file=sys.stderr)
 
+        testnet_executions = []
+
+        if args.testnet_execute:
+            try:
+                testnet_executions = execute_signals(
+                    (agents or {}).get("signals", []),
+                    config,
+                )
+            except Exception as error:
+                errors.append({
+                    "category": "testnet",
+                    "symbol": "execution",
+                    "error": str(error),
+                })
+                print(f"[ERROR] testnet: {error}", file=sys.stderr)
+
     finally:
         storage.close()
 
@@ -389,6 +435,7 @@ def main() -> int:
         agents=agents,
         paper=paper,
         backtest=backtest,
+        testnet_executions=testnet_executions,
     )
 
     print()
@@ -411,6 +458,11 @@ def main() -> int:
             f"win rate {summary['win_rate_percent']}%, "
             f"PnL {summary['net_pnl']}"
         )
+    if testnet_executions:
+        for item in testnet_executions:
+            print(
+                f"Testnet {item.get('symbol')}: {item.get('status')}"
+            )
     print(f"JSON: {json_file}")
     print(f"Markdown: {md_file}")
     print(f"Успешно: {len(results)}")

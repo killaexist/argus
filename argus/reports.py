@@ -180,6 +180,7 @@ def export_report(
     agents: dict | None = None,
     paper: dict | None = None,
     backtest: dict | None = None,
+    testnet_executions: list[dict] | None = None,
 ) -> tuple[Path, Path]:
 
     folder = Path(directory)
@@ -202,6 +203,7 @@ def export_report(
         "agents": agents or {},
         "paper": paper or {},
         "backtest": backtest or {},
+        "testnet_executions": testnet_executions or [],
         "errors": errors,
     }
 
@@ -306,6 +308,24 @@ def export_report(
 
     if backtest:
         _append_backtest(lines, backtest)
+
+    if testnet_executions:
+        lines.extend([
+            "",
+            "## Bybit Testnet",
+            "",
+        ])
+
+        for item in testnet_executions:
+            order = item.get("order", {})
+            lines.append(
+                f"- {item.get('status')}: {item.get('category')} "
+                f"{item.get('symbol')} {order.get('side', item.get('side'))} "
+                f"qty={order.get('qty', '-')} "
+                f"price={order.get('price', '-')} "
+                f"orderId={item.get('orderId', '-')} "
+                f"{item.get('error', '')}"
+            )
 
     news = external_payload["news"]
 

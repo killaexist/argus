@@ -22,6 +22,11 @@ def validate_config(config: dict) -> None:
     if config.get("live_execution") is not False:
         raise RuntimeError("Реальное исполнение ордеров отключено")
 
+    testnet = config.get("testnet_execution")
+
+    if testnet is not None and not isinstance(testnet, bool):
+        raise ValueError("testnet_execution должен быть true или false")
+
     if config.get("max_leverage") != 1:
         raise RuntimeError("Допускается только плечо 1x")
 

@@ -38,7 +38,7 @@ class BybitCollector:
     def _get(self, path: str, params: dict) -> dict:
         request = Request(
             f"{self.BASE_URL}{path}?{urlencode(params)}",
-            headers={"User-Agent": "ARGUS-Core/0.6.0"},
+            headers={"User-Agent": "ARGUS-Core/0.7.0"},
         )
 
         payload = None

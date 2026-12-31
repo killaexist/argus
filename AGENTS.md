@@ -40,6 +40,7 @@
 - [x] Этап 3 — признаки (RSI, ATR, мульти-таймфрейм) и риск-движок (комиссии, лимиты, горизонт ≤14 дней)
 - [x] Этап 4 — агенты на `mozg run`: Аналитик → Критик → Проверяющий, JSON-протокол, уровни уверенности
 - [x] Этап 5 — paper trading и бэктест, месячная отчётность и калибровка уверенности
+- [x] Этап 6a — Bybit Testnet: подписанный клиент, ручное CONFIRM, mainnet запрещён
 - [ ] Этап 6 — реальные ордера Bybit с ручным подтверждением
 
 ## Команды
@@ -67,3 +68,5 @@ python3 -m unittest discover -s tests
 - `argus/reports.py` — отчёты JSON/Markdown
 - `argus/config.py` — загрузка и защитная проверка `config/core.json`
 - `argus/external.py` — RSS-новости, курсы валют, фондовые индексы
+- `argus/bybit_auth.py` — подписанный клиент только Bybit Testnet
+- `argus/execution.py` — лимитные ордера testnet после ручного CONFIRM
