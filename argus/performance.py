@@ -19,10 +19,13 @@ def trade_pnl(
     funding_rate: Decimal,
     opened_at_ms: int,
     closed_at_ms: int,
+    spread: Decimal = Decimal(0),
 ) -> tuple[Decimal, Decimal, Decimal, Decimal]:
 
     gross = (exit_price - entry) * quantity * direction
-    fees = (entry + exit_price) * quantity * (fee_rate + slippage)
+    fees = (entry + exit_price) * quantity * (
+        fee_rate + slippage + spread
+    )
     elapsed_hours = max(closed_at_ms - opened_at_ms, 0) / 3_600_000
     periods = Decimal(str(elapsed_hours)) / Decimal(8)
     adverse = max(funding_rate * direction, Decimal(0))
@@ -50,6 +53,9 @@ def summarize_trades(
     fees = sum((Decimal(str(t.get("fees", 0))) for t in ordered), Decimal(0))
     funding = sum(
         (Decimal(str(t.get("funding", 0))) for t in ordered), Decimal(0)
+    )
+    spread_total = sum(
+        (Decimal(str(t.get("spread_cost", 0))) for t in ordered), Decimal(0)
     )
     equity = initial_equity
     peak = max(initial_equity, Decimal(1))
@@ -80,6 +86,7 @@ def summarize_trades(
         "gross_win": money(profit),
         "gross_loss": money(loss),
         "fees": money(fees),
+        "spread": money(spread_total),
         "funding": money(funding),
         "avg_net_pnl": money(avg),
         "profit_factor": profit_factor,

@@ -58,6 +58,7 @@ def run_backtest(
     candles_by_key: dict,
     config: dict,
     initial_equity: Decimal,
+    trade_start_ms: int | None = None,
 ) -> dict:
 
     active = {
@@ -73,6 +74,11 @@ def run_backtest(
             "trades": [],
             "interval_minutes": None,
             "symbols": [],
+            "execution": {
+                "spread_bps": "0",
+                "delay_bars": 0,
+                "max_participation_rate": "1",
+            },
         }
 
     limits = RiskLimits.from_config(config.get("risk", {}))
@@ -83,6 +89,23 @@ def run_backtest(
     default_funding = Decimal(
         str(backtest_config.get("funding_rate", "0.0001"))
     )
+    spread_bps = Decimal(
+        str(backtest_config.get("spread_bps", 0))
+    )
+    delay_bars = int(backtest_config.get("execution_delay_bars", 0))
+    max_participation = Decimal(
+        str(backtest_config.get("max_participation_rate", 1))
+    )
+
+    if (
+        spread_bps < 0
+        or delay_bars < 0
+        or max_participation <= 0
+        or max_participation > 1
+    ):
+        raise ValueError("Некорректные параметры издержек бэктеста")
+
+    spread_rate = spread_bps / Decimal(10_000)
 
     timelines = {
         key: sorted(candles, key=lambda candle: candle.timestamp_ms)
@@ -103,6 +126,7 @@ def run_backtest(
     })
 
     open_map: dict[str, dict] = {}
+    pending_map: dict[str, dict] = {}
     trades = []
     realized = Decimal(0)
     equity = initial_equity
@@ -133,6 +157,86 @@ def run_backtest(
         for key, candle in bars.items():
             histories[key].append(candle)
 
+        for key in list(pending_map):
+            order = pending_map[key]
+            candle = bars.get(key)
+
+            if candle is None or timestamp < order["execute_at_ms"]:
+                continue
+
+            del pending_map[key]
+
+            if key in open_map:
+                continue
+
+            entry = candle.open
+            side = order["side"]
+            atr_value = order["atr_value"]
+
+            if side == "buy":
+                stop = entry - Decimal("1.5") * atr_value
+                target = entry + Decimal("2.8") * atr_value
+            else:
+                stop = entry + Decimal("1.5") * atr_value
+                target = entry - Decimal("2.8") * atr_value
+
+            if stop <= 0 or target <= 0:
+                continue
+
+            idea = TradeIdea(
+                symbol=order["symbol"],
+                category=order["category"],
+                side=side,
+                entry=entry,
+                stop=stop,
+                target=target,
+                horizon_days=order["horizon_days"],
+                funding_rate=order["funding_rate"],
+            )
+            exposure = sum(
+                (
+                    item["entry"] * item["quantity"]
+                    for item in open_map.values()
+                ),
+                Decimal(0),
+            )
+            account = AccountState(
+                equity=equity,
+                exposure=exposure,
+                open_positions=len(open_map),
+                daily_pnl=daily_pnl,
+                monthly_pnl=monthly_pnl,
+            )
+            risk = evaluate(idea, account, limits)
+
+            if not risk.approved:
+                continue
+
+            liquidity = candle.volume * max_participation
+            quantity = min(risk.quantity, liquidity)
+
+            if quantity <= 0:
+                continue
+
+            open_map[key] = {
+                "symbol": order["symbol"],
+                "category": order["category"],
+                "side": side,
+                "confidence": order["confidence"],
+                "entry": entry,
+                "stop": stop,
+                "target": target,
+                "quantity": quantity,
+                "requested_quantity": risk.quantity,
+                "partial_fill": quantity < risk.quantity,
+                "opened_at_ms": timestamp,
+                "horizon_days": order["horizon_days"],
+                "funding_rate": order["funding_rate"],
+                "fee_rate": order["fee_rate"],
+                "slippage": limits.slippage,
+                "spread": spread_rate,
+            }
+
         for key, candle in bars.items():
             position = open_map.get(key)
 
@@ -156,6 +260,7 @@ def run_backtest(
                 position["funding_rate"],
                 position["opened_at_ms"],
                 closed_ms,
+                spread=position["spread"],
             )
             trade = {
                 "symbol": position["symbol"],
@@ -169,6 +274,13 @@ def run_backtest(
                 "closed_at_ms": closed_ms,
                 "horizon_days": position["horizon_days"],
                 "close_reason": reason,
+                "requested_quantity": position["requested_quantity"],
+                "filled_quantity": position["quantity"],
+                "partial_fill": position["partial_fill"],
+                "spread_cost": (
+                    (position["entry"] + exit_price)
+                    * position["quantity"] * position["spread"]
+                ),
                 "gross_pnl": gross,
                 "fees": fees,
                 "funding": funding,
@@ -182,7 +294,10 @@ def run_backtest(
             del open_map[key]
 
         for key, candle in bars.items():
-            if key in open_map:
+            if key in open_map or key in pending_map:
+                continue
+
+            if trade_start_ms is not None and timestamp < trade_start_ms:
                 continue
 
             history = histories[key]
@@ -286,6 +401,27 @@ def run_backtest(
                 if category == "spot"
                 else limits.linear_fee
             )
+
+            if delay_bars > 0:
+                pending_map[key] = {
+                    "symbol": symbol,
+                    "category": category,
+                    "side": side,
+                    "confidence": confidence,
+                    "atr_value": atr_value,
+                    "execute_at_ms": timestamp + delay_bars * interval_ms,
+                    "horizon_days": horizon_days,
+                    "funding_rate": funding_rate,
+                    "fee_rate": fee_rate,
+                }
+                continue
+
+            liquidity = candle.volume * max_participation
+            quantity = min(risk.quantity, liquidity)
+
+            if quantity <= 0:
+                continue
+
             open_map[key] = {
                 "symbol": symbol,
                 "category": category,
@@ -294,12 +430,15 @@ def run_backtest(
                 "entry": entry,
                 "stop": stop,
                 "target": target,
-                "quantity": risk.quantity,
+                "quantity": quantity,
+                "requested_quantity": risk.quantity,
+                "partial_fill": quantity < risk.quantity,
                 "opened_at_ms": timestamp + interval_ms,
                 "horizon_days": horizon_days,
                 "funding_rate": funding_rate,
                 "fee_rate": fee_rate,
                 "slippage": limits.slippage,
+                "spread": spread_rate,
             }
 
     for key, position in list(open_map.items()):
@@ -316,6 +455,7 @@ def run_backtest(
             position["funding_rate"],
             position["opened_at_ms"],
             closed_ms,
+            spread=position["spread"],
         )
         trade = {
             "symbol": position["symbol"],
@@ -329,6 +469,13 @@ def run_backtest(
             "closed_at_ms": closed_ms,
             "horizon_days": position["horizon_days"],
             "close_reason": "end_of_data",
+            "requested_quantity": position["requested_quantity"],
+            "filled_quantity": position["quantity"],
+            "partial_fill": position["partial_fill"],
+            "spread_cost": (
+                (position["entry"] + last.close)
+                * position["quantity"] * position["spread"]
+            ),
             "gross_pnl": gross,
             "fees": fees,
             "funding": funding,
@@ -347,4 +494,9 @@ def run_backtest(
         "symbols": sorted(
             f"{category}:{symbol}" for symbol, category in timelines
         ),
+        "execution": {
+            "spread_bps": str(spread_bps),
+            "delay_bars": delay_bars,
+            "max_participation_rate": str(max_participation),
+        },
     }

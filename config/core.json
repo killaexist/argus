@@ -163,7 +163,12 @@
     "min_history": 60,
     "horizon_days": 7,
     "funding_rate": 0.0001,
-    "min_calibration_samples": 10
+    "spread_bps": 1.0,
+    "execution_delay_bars": 1,
+    "max_participation_rate": 0.05,
+    "min_calibration_samples": 10,
+    "walk_forward_train_bars": 60,
+    "walk_forward_test_bars": 30
   },
   "testnet_execution": false,
   "testnet_asset_management": false
