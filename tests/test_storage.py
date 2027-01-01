@@ -29,6 +29,9 @@ EXPECTED_TABLES = {
     "market_indices",
     "paper_account",
     "paper_positions",
+    "trades",
+    "orderbook_events",
+    "tickers",
     "schema_migrations",
 }
 
@@ -108,7 +111,8 @@ class TestMigrations(unittest.TestCase):
             try:
                 self.assertEqual(
                     applied_versions(storage.connection),
-                    ["001_initial", "002_record_timestamps"],
+                    ["001_initial", "002_record_timestamps",
+                     "003_market_streams"],
                 )
                 loaded = storage.load("BTCUSDT", 5, 10)
                 self.assertEqual(len(loaded), 1)

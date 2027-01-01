@@ -244,3 +244,149 @@ class MarketIndex:
             raise ValueError("Некорректное время индекса")
 
         _validate_times(self)
+
+
+@dataclass(frozen=True, slots=True)
+class Trade:
+    symbol: str
+    trade_id: str
+    side: str
+    price: Decimal
+    quantity: Decimal
+    timestamp_ms: int
+    occurred_at_ms: int = -1
+    published_at_ms: int = -1
+    received_at_ms: int = -1
+    available_at_ms: int = -1
+
+    def __post_init__(self) -> None:
+        for name in (
+            "occurred_at_ms",
+            "published_at_ms",
+            "received_at_ms",
+            "available_at_ms",
+        ):
+            if getattr(self, name) < 0:
+                object.__setattr__(self, name, self.timestamp_ms)
+
+    def validate(self) -> None:
+        if not self.symbol or not self.trade_id:
+            raise ValueError("Некорректная сделка")
+
+        if self.side not in ("buy", "sell"):
+            raise ValueError("Некорректная сторона сделки")
+
+        if (
+            not self.price.is_finite()
+            or not self.quantity.is_finite()
+            or self.price <= 0
+            or self.quantity <= 0
+        ):
+            raise ValueError("Некорректные цена или объём сделки")
+
+        if self.timestamp_ms < 0:
+            raise ValueError("Некорректное время сделки")
+
+        _validate_times(self)
+
+
+@dataclass(frozen=True, slots=True)
+class OrderBookUpdate:
+    symbol: str
+    timestamp_ms: int
+    update_id: int
+    kind: str
+    bids: tuple[tuple[Decimal, Decimal], ...] = ()
+    asks: tuple[tuple[Decimal, Decimal], ...] = ()
+    occurred_at_ms: int = -1
+    published_at_ms: int = -1
+    received_at_ms: int = -1
+    available_at_ms: int = -1
+
+    def __post_init__(self) -> None:
+        for name in (
+            "occurred_at_ms",
+            "published_at_ms",
+            "received_at_ms",
+            "available_at_ms",
+        ):
+            if getattr(self, name) < 0:
+                object.__setattr__(self, name, self.timestamp_ms)
+
+    def validate(self) -> None:
+        if not self.symbol or self.kind not in ("snapshot", "delta"):
+            raise ValueError("Некорректное обновление стакана")
+
+        if self.timestamp_ms < 0 or self.update_id < 0:
+            raise ValueError("Некорректные метаданные стакана")
+
+        for levels in (self.bids, self.asks):
+            for price, size in levels:
+                if (
+                    not price.is_finite()
+                    or not size.is_finite()
+                    or price <= 0
+                    or size < 0
+                ):
+                    raise ValueError("Некорректный уровень стакана")
+
+        _validate_times(self)
+
+
+@dataclass(frozen=True, slots=True)
+class Ticker:
+    symbol: str
+    timestamp_ms: int
+    last_price: Decimal
+    volume_24h: Decimal
+    turnover_24h: Decimal
+    change_24h_percent: Decimal
+    bid_price: Decimal | None = None
+    bid_size: Decimal | None = None
+    ask_price: Decimal | None = None
+    ask_size: Decimal | None = None
+    high_24h: Decimal | None = None
+    low_24h: Decimal | None = None
+    occurred_at_ms: int = -1
+    published_at_ms: int = -1
+    received_at_ms: int = -1
+    available_at_ms: int = -1
+
+    def __post_init__(self) -> None:
+        for name in (
+            "occurred_at_ms",
+            "published_at_ms",
+            "received_at_ms",
+            "available_at_ms",
+        ):
+            if getattr(self, name) < 0:
+                object.__setattr__(self, name, self.timestamp_ms)
+
+    def validate(self) -> None:
+        if not self.symbol:
+            raise ValueError("Некорректный тикер")
+
+        if not self.last_price.is_finite() or self.last_price <= 0:
+            raise ValueError("Некорректная цена тикера")
+
+        if (
+            not self.volume_24h.is_finite()
+            or not self.turnover_24h.is_finite()
+            or self.volume_24h < 0
+            or self.turnover_24h < 0
+            or not self.change_24h_percent.is_finite()
+        ):
+            raise ValueError("Некорректные объёмы тикера")
+
+        for value in (self.bid_price, self.ask_price):
+            if value is not None and (not value.is_finite() or value <= 0):
+                raise ValueError("Некорректная котировка тикера")
+
+        for value in (self.bid_size, self.ask_size):
+            if value is not None and (not value.is_finite() or value < 0):
+                raise ValueError("Некорректный размер котировки")
+
+        if self.timestamp_ms < 0:
+            raise ValueError("Некорректное время тикера")
+
+        _validate_times(self)

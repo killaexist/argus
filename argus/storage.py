@@ -1,5 +1,6 @@
 """Локальное хранилище с заменяемым интерфейсом."""
 
+import json
 import sqlite3
 
 from decimal import Decimal
@@ -13,6 +14,9 @@ from .domain import (
     MarketIndex,
     NewsItem,
     OpenInterest,
+    OrderBookUpdate,
+    Ticker,
+    Trade,
 )
 from .migrations import apply_migrations
 
@@ -507,6 +511,239 @@ class SQLiteRepository:
                 row[10],
             )
             for row in rows
+        ]
+
+
+    @staticmethod
+    def _optional_text(value: Decimal | None) -> str | None:
+        return None if value is None else str(value)
+
+    @staticmethod
+    def _levels_text(levels) -> str:
+        return json.dumps([
+            [str(price), str(size)] for price, size in levels
+        ])
+
+    @staticmethod
+    def _levels_value(raw: str) -> tuple:
+        return tuple(
+            (Decimal(price), Decimal(size))
+            for price, size in json.loads(raw)
+        )
+
+    def save_trades(self, items: list[Trade]) -> None:
+
+        for item in items:
+            item.validate()
+
+        with self.connection:
+            self.connection.executemany("""
+                INSERT INTO trades (
+                    symbol, trade_id, side, price, quantity,
+                    timestamp_ms, occurred_at_ms, published_at_ms,
+                    received_at_ms, available_at_ms
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (symbol, trade_id) DO NOTHING
+            """, [
+                (
+                    i.symbol,
+                    i.trade_id,
+                    i.side,
+                    str(i.price),
+                    str(i.quantity),
+                    i.timestamp_ms,
+                    i.occurred_at_ms,
+                    i.published_at_ms,
+                    i.received_at_ms,
+                    i.available_at_ms,
+                )
+                for i in items
+            ])
+
+    def load_trades(
+        self,
+        symbol: str,
+        limit: int,
+        since_ms: int | None = None,
+    ) -> list[Trade]:
+
+        query = """
+            SELECT
+                symbol, trade_id, side, price, quantity,
+                timestamp_ms, occurred_at_ms, published_at_ms,
+                received_at_ms, available_at_ms
+            FROM trades
+            WHERE symbol = ?
+        """
+        params: list = [symbol]
+
+        if since_ms is not None:
+            query += " AND timestamp_ms > ?"
+            params.append(since_ms)
+
+        query += " ORDER BY timestamp_ms DESC, trade_id DESC LIMIT ?"
+        params.append(limit)
+        rows = self.connection.execute(query, params).fetchall()
+
+        return [
+            Trade(
+                symbol=row[0],
+                trade_id=row[1],
+                side=row[2],
+                price=Decimal(row[3]),
+                quantity=Decimal(row[4]),
+                timestamp_ms=row[5],
+                occurred_at_ms=row[6],
+                published_at_ms=row[7],
+                received_at_ms=row[8],
+                available_at_ms=row[9],
+            )
+            for row in reversed(rows)
+        ]
+
+    def latest_trade_timestamp(self, symbol: str) -> int | None:
+        row = self.connection.execute(
+            "SELECT MAX(timestamp_ms) FROM trades WHERE symbol = ?",
+            (symbol,),
+        ).fetchone()
+        return None if row is None or row[0] is None else int(row[0])
+
+    def save_orderbook(self, item: OrderBookUpdate) -> None:
+        item.validate()
+
+        with self.connection:
+            self.connection.execute("""
+                INSERT INTO orderbook_events (
+                    symbol, timestamp_ms, update_id, kind,
+                    bids, asks, occurred_at_ms, published_at_ms,
+                    received_at_ms, available_at_ms
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (symbol, timestamp_ms, update_id, kind)
+                DO NOTHING
+            """, (
+                item.symbol,
+                item.timestamp_ms,
+                item.update_id,
+                item.kind,
+                self._levels_text(item.bids),
+                self._levels_text(item.asks),
+                item.occurred_at_ms,
+                item.published_at_ms,
+                item.received_at_ms,
+                item.available_at_ms,
+            ))
+
+    def load_orderbook_events(
+        self,
+        symbol: str,
+        limit: int = 100,
+    ) -> list[OrderBookUpdate]:
+
+        rows = self.connection.execute("""
+            SELECT
+                symbol, timestamp_ms, update_id, kind,
+                bids, asks, occurred_at_ms, published_at_ms,
+                received_at_ms, available_at_ms
+            FROM orderbook_events
+            WHERE symbol = ?
+            ORDER BY timestamp_ms DESC, update_id DESC
+            LIMIT ?
+        """, (symbol, limit)).fetchall()
+
+        return [
+            OrderBookUpdate(
+                symbol=row[0],
+                timestamp_ms=row[1],
+                update_id=row[2],
+                kind=row[3],
+                bids=self._levels_value(row[4]),
+                asks=self._levels_value(row[5]),
+                occurred_at_ms=row[6],
+                published_at_ms=row[7],
+                received_at_ms=row[8],
+                available_at_ms=row[9],
+            )
+            for row in reversed(rows)
+        ]
+
+    def save_tickers(self, items: list[Ticker]) -> None:
+
+        for item in items:
+            item.validate()
+
+        with self.connection:
+            self.connection.executemany("""
+                INSERT INTO tickers (
+                    symbol, timestamp_ms, last_price,
+                    bid_price, bid_size, ask_price, ask_size,
+                    volume_24h, turnover_24h, high_24h, low_24h,
+                    change_24h_percent, occurred_at_ms, published_at_ms,
+                    received_at_ms, available_at_ms
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (symbol, timestamp_ms) DO NOTHING
+            """, [
+                (
+                    i.symbol,
+                    i.timestamp_ms,
+                    str(i.last_price),
+                    self._optional_text(i.bid_price),
+                    self._optional_text(i.bid_size),
+                    self._optional_text(i.ask_price),
+                    self._optional_text(i.ask_size),
+                    str(i.volume_24h),
+                    str(i.turnover_24h),
+                    self._optional_text(i.high_24h),
+                    self._optional_text(i.low_24h),
+                    str(i.change_24h_percent),
+                    i.occurred_at_ms,
+                    i.published_at_ms,
+                    i.received_at_ms,
+                    i.available_at_ms,
+                )
+                for i in items
+            ])
+
+    def load_tickers(self, symbol: str, limit: int) -> list[Ticker]:
+
+        rows = self.connection.execute("""
+            SELECT
+                symbol, timestamp_ms, last_price,
+                bid_price, bid_size, ask_price, ask_size,
+                volume_24h, turnover_24h, high_24h, low_24h,
+                change_24h_percent, occurred_at_ms, published_at_ms,
+                received_at_ms, available_at_ms
+            FROM tickers
+            WHERE symbol = ?
+            ORDER BY timestamp_ms DESC
+            LIMIT ?
+        """, (symbol, limit)).fetchall()
+
+        def optional(value):
+            return None if value is None else Decimal(value)
+
+        return [
+            Ticker(
+                symbol=row[0],
+                timestamp_ms=row[1],
+                last_price=Decimal(row[2]),
+                bid_price=optional(row[3]),
+                bid_size=optional(row[4]),
+                ask_price=optional(row[5]),
+                ask_size=optional(row[6]),
+                volume_24h=Decimal(row[7]),
+                turnover_24h=Decimal(row[8]),
+                high_24h=optional(row[9]),
+                low_24h=optional(row[10]),
+                change_24h_percent=Decimal(row[11]),
+                occurred_at_ms=row[12],
+                published_at_ms=row[13],
+                received_at_ms=row[14],
+                available_at_ms=row[15],
+            )
+            for row in reversed(rows)
         ]
 
     def close(self) -> None:

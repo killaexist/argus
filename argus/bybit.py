@@ -9,7 +9,14 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from .domain import Candle, FundingRate, OpenInterest
+from .domain import (
+    Candle,
+    FundingRate,
+    OpenInterest,
+    OrderBookUpdate,
+    Ticker,
+    Trade,
+)
 
 
 class BybitCollector:
@@ -276,3 +283,202 @@ class BybitCollector:
             items[item.timestamp_ms] = item
 
         return [items[key] for key in sorted(items)]
+
+    @staticmethod
+    def _optional_decimal(value) -> Decimal | None:
+        if value in (None, ""):
+            return None
+        return Decimal(str(value))
+
+    def fetch_recent_trades(
+        self,
+        symbol: str,
+        limit: int = 1000,
+    ) -> list[Trade]:
+
+        self._check_symbol(symbol)
+
+        if not 1 <= limit <= 1000:
+            raise ValueError("Количество сделок: от 1 до 1000")
+
+        payload = self._get("/v5/market/recent-trade", {
+            "category": "spot",
+            "symbol": symbol,
+            "limit": limit,
+        })
+        received_at_ms = int(payload.get("time") or 0) or None
+
+        return self.parse_recent_trades(
+            payload["result"],
+            symbol,
+            received_at_ms=received_at_ms,
+        )
+
+    @staticmethod
+    def parse_recent_trades(
+        result: dict,
+        symbol: str,
+        received_at_ms: int | None = None,
+    ) -> list[Trade]:
+
+        if result.get("symbol") not in (None, symbol):
+            raise RuntimeError("Несовпадение инструмента")
+
+        items = {}
+
+        for row in result.get("list") or []:
+            row_symbol = row.get("symbol") or symbol
+
+            if row_symbol != symbol:
+                raise RuntimeError("Несовпадение инструмента")
+
+            side = str(row.get("side", "")).lower()
+
+            if side not in ("buy", "sell"):
+                raise ValueError("Некорректная сторона сделки")
+
+            timestamp = int(row["time"])
+            item = Trade(
+                symbol=symbol,
+                trade_id=str(row["execId"]),
+                side=side,
+                price=Decimal(str(row["price"])),
+                quantity=Decimal(str(row["size"])),
+                timestamp_ms=timestamp,
+                received_at_ms=(
+                    timestamp if received_at_ms is None else received_at_ms
+                ),
+            )
+
+            item.validate()
+            items[item.trade_id] = item
+
+        return sorted(
+            items.values(), key=lambda entry: (entry.timestamp_ms, entry.trade_id)
+        )
+
+    def fetch_orderbook(
+        self,
+        symbol: str,
+        limit: int = 50,
+    ) -> OrderBookUpdate:
+
+        self._check_symbol(symbol)
+
+        if limit not in (1, 50, 200, 500):
+            raise ValueError("Глубина стакана: 1, 50, 200 или 500")
+
+        payload = self._get("/v5/market/orderbook", {
+            "category": "spot",
+            "symbol": symbol,
+            "limit": limit,
+        })
+        result = payload["result"]
+        received_at_ms = int(payload.get("time") or 0) or None
+        timestamp = int(result.get("ts") or received_at_ms or 0)
+
+        return self.parse_orderbook_update(
+            result,
+            symbol,
+            timestamp,
+            kind="snapshot",
+            received_at_ms=received_at_ms,
+        )
+
+    @staticmethod
+    def parse_orderbook_update(
+        data: dict,
+        symbol: str,
+        timestamp_ms: int,
+        kind: str = "snapshot",
+        received_at_ms: int | None = None,
+    ) -> OrderBookUpdate:
+
+        if (data.get("s") or symbol) != symbol:
+            raise RuntimeError("Несовпадение инструмента")
+
+        def levels(rows) -> tuple:
+            result = []
+
+            for row in rows or []:
+                if len(row) < 2:
+                    raise ValueError("Неполный уровень стакана")
+
+                result.append((Decimal(str(row[0])), Decimal(str(row[1]))))
+
+            return tuple(result)
+
+        item = OrderBookUpdate(
+            symbol=symbol,
+            timestamp_ms=timestamp_ms,
+            update_id=int(data.get("u", 0)),
+            kind=kind,
+            bids=levels(data.get("b")),
+            asks=levels(data.get("a")),
+            received_at_ms=(
+                timestamp_ms if received_at_ms is None else received_at_ms
+            ),
+        )
+        item.validate()
+        return item
+
+    def fetch_ticker(self, symbol: str) -> Ticker:
+
+        self._check_symbol(symbol)
+        payload = self._get("/v5/market/tickers", {
+            "category": "spot",
+            "symbol": symbol,
+        })
+        rows = payload["result"].get("list") or []
+
+        for row in rows:
+            if row.get("symbol") == symbol:
+                timestamp = int(payload.get("time") or 0)
+                return self.parse_ticker(
+                    row,
+                    symbol,
+                    timestamp,
+                    received_at_ms=timestamp,
+                )
+
+        raise RuntimeError(f"Тикер не найден: {symbol}")
+
+    @staticmethod
+    def parse_ticker(
+        row: dict,
+        symbol: str,
+        timestamp_ms: int,
+        received_at_ms: int | None = None,
+    ) -> Ticker:
+
+        if (row.get("symbol") or symbol) != symbol:
+            raise RuntimeError("Несовпадение инструмента")
+
+        percent = Decimal(str(row.get("price24hPcnt") or "0")) * 100
+        item = Ticker(
+            symbol=symbol,
+            timestamp_ms=timestamp_ms,
+            last_price=Decimal(str(row["lastPrice"])),
+            volume_24h=Decimal(str(row.get("volume24h") or "0")),
+            turnover_24h=Decimal(str(row.get("turnover24h") or "0")),
+            change_24h_percent=percent,
+            bid_price=BybitCollector._optional_decimal(
+                row.get("bid1Price")
+            ),
+            bid_size=BybitCollector._optional_decimal(row.get("bid1Size")),
+            ask_price=BybitCollector._optional_decimal(
+                row.get("ask1Price")
+            ),
+            ask_size=BybitCollector._optional_decimal(row.get("ask1Size")),
+            high_24h=BybitCollector._optional_decimal(
+                row.get("highPrice24h")
+            ),
+            low_24h=BybitCollector._optional_decimal(
+                row.get("lowPrice24h")
+            ),
+            received_at_ms=(
+                timestamp_ms if received_at_ms is None else received_at_ms
+            ),
+        )
+        item.validate()
+        return item
