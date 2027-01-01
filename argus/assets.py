@@ -138,6 +138,159 @@ def _fund(client, values: dict) -> dict:
     }
 
 
+def parse_amount(value) -> Decimal:
+    if not isinstance(value, str) or len(value) > 40:
+        raise ValueError("Сумма должна быть строкой")
+
+    try:
+        amount = Decimal(value.strip())
+    except InvalidOperation as error:
+        raise ValueError("Некорректная сумма") from error
+
+    if not amount.is_finite() or amount <= 0:
+        raise ValueError("Сумма должна быть положительной")
+
+    return amount
+
+
+def _check_accounts(*accounts) -> None:
+    if any(account not in ACCOUNT_NAMES for account in accounts):
+        raise ValueError("Допускаются только счета UNIFIED и FUND")
+
+    if len(set(accounts)) != len(accounts):
+        raise ValueError("Счета перевода должны различаться")
+
+
+def transferable(client, account_type: str, coin: str) -> Decimal:
+    result = client.coins_balance(account_type, [coin])
+
+    for item in result.get("balance", []):
+        if item.get("coin") == coin:
+            return _decimal(item.get("transferBalance"))
+
+    return Decimal(0)
+
+
+def transfer(
+    client,
+    from_account: str,
+    to_account: str,
+    coin: str,
+    amount: str,
+) -> dict:
+    _check_accounts(from_account, to_account)
+    value = parse_amount(amount)
+    available = transferable(client, from_account, coin)
+
+    if value > available:
+        raise ValueError(
+            f"Недостаточно {coin} для перевода: доступно {_text(available)}"
+        )
+
+    response = client.inter_transfer(
+        coin, _text(value), from_account, to_account
+    )
+
+    return {
+        "transferId": response.get("transferId"),
+        "status": response.get("status"),
+        "coin": coin,
+        "amount": _text(value),
+        "fromAccount": from_account,
+        "toAccount": to_account,
+    }
+
+
+def convert_options(client, account_type: str) -> dict:
+    _check_accounts(account_type)
+    catalog = convert_catalog(client, account_type)
+
+    def item(data: dict, with_balance: bool) -> dict:
+        result = {
+            "coin": data["coin"],
+            "kind": data.get("coinType") or "crypto",
+        }
+
+        if with_balance:
+            result.update({
+                "balance": _text(_decimal(data.get("balance"))),
+                "min": data.get("singleFromMinLimit"),
+                "max": data.get("singleFromMaxLimit"),
+            })
+
+        return result
+
+    return {
+        "account": account_type,
+        "from": [
+            item(data, True)
+            for data in catalog["from"].values()
+            if _decimal(data.get("balance")) > 0
+        ],
+        "to": [item(data, False) for data in catalog["to"].values()],
+    }
+
+
+def request_quote(
+    client,
+    account_type: str,
+    from_coin: str,
+    to_coin: str,
+    amount: str,
+) -> dict:
+    _check_accounts(account_type)
+    value = parse_amount(amount)
+
+    if from_coin == to_coin:
+        raise ValueError("Монеты конвертации должны различаться")
+
+    catalog = convert_catalog(client, account_type)
+    source = catalog["from"].get(from_coin)
+    target = catalog["to"].get(to_coin)
+
+    if source is None:
+        raise ValueError(f"{from_coin} нельзя продать с этого счёта")
+
+    if target is None:
+        raise ValueError(f"Конвертация в {to_coin} недоступна")
+
+    balance = _decimal(source.get("balance"))
+
+    if value > balance:
+        raise ValueError(
+            f"Недостаточно {from_coin}: доступно {_text(balance)}"
+        )
+
+    minimum = _decimal(source.get("singleFromMinLimit"))
+    maximum = _decimal(source.get("singleFromMaxLimit"))
+
+    if minimum and value < minimum:
+        raise ValueError(f"Минимальная сумма {from_coin}: {_text(minimum)}")
+
+    if maximum and value > maximum:
+        raise ValueError(f"Максимальная сумма {from_coin}: {_text(maximum)}")
+
+    quote = client.convert_quote(
+        account_type,
+        from_coin,
+        to_coin,
+        _text(value),
+        source.get("coinType") or "crypto",
+        target.get("coinType") or "crypto",
+    )
+
+    return {
+        "quoteTxId": quote.get("quoteTxId"),
+        "account": account_type,
+        "fromCoin": quote.get("fromCoin", from_coin),
+        "toCoin": quote.get("toCoin", to_coin),
+        "fromAmount": quote.get("fromAmount", _text(value)),
+        "toAmount": quote.get("toAmount"),
+        "exchangeRate": quote.get("exchangeRate"),
+        "expiredTime": int(quote.get("expiredTime") or 0),
+    }
+
+
 def account_overview(client) -> dict:
     catalogs = {}
     warnings = []

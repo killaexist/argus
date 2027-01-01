@@ -42,6 +42,9 @@ class FakeClient:
     def __init__(self):
         self.orders = []
         self.leverage_calls = []
+        self.transfers = []
+        self.executed = []
+        self.quote_ttl_ms = 15_000
 
     def api_info(self):
         return {"readOnly": 0}
@@ -64,7 +67,38 @@ class FakeClient:
         ]}
 
     def convert_coins(self, account_type, side):
-        return {"coins": [{"coin": "EUR", "coinType": "fiat"}]}
+        if side == 0:
+            return {"coins": [
+                {"coin": "EUR", "coinType": "fiat", "balance": "25"},
+                {"coin": "USDT", "coinType": "crypto", "balance": "100",
+                 "singleFromMinLimit": "1", "singleFromMaxLimit": "1000"},
+            ]}
+
+        return {"coins": [
+            {"coin": "EUR", "coinType": "fiat"},
+            {"coin": "BTC", "coinType": "crypto"},
+        ]}
+
+    def inter_transfer(self, coin, amount, from_account, to_account):
+        self.transfers.append((coin, amount, from_account, to_account))
+        return {"transferId": "t-1", "status": "SUCCESS"}
+
+    def convert_quote(self, account_type, from_coin, to_coin, amount,
+                      from_type, to_type):
+        return {
+            "quoteTxId": f"q{len(self.executed) + 1}",
+            "fromCoin": from_coin, "toCoin": to_coin,
+            "fromAmount": amount, "toAmount": "0.0002",
+            "exchangeRate": "0.00002",
+            "expiredTime": str(int(time.time() * 1000) + self.quote_ttl_ms),
+        }
+
+    def convert_execute(self, quote_tx_id):
+        self.executed.append(quote_tx_id)
+        return {"quoteTxId": quote_tx_id, "exchangeStatus": "processing"}
+
+    def convert_result(self, quote_tx_id, account_type):
+        return {"result": {"exchangeStatus": "success", "fromCoin": "USDT"}}
 
     def instrument(self, symbol, category):
         return INSTRUMENT
@@ -87,6 +121,7 @@ class TestWeb(unittest.TestCase):
             encoding="utf-8"
         ))
         config["testnet_execution"] = True
+        config["testnet_asset_management"] = True
         self.config_path = root / "core.json"
         self.config_path.write_text(json.dumps(config), encoding="utf-8")
         self.client = FakeClient()
@@ -292,6 +327,89 @@ class TestWeb(unittest.TestCase):
 
         self.assertEqual(self.post("/api/testnet/orders")[0], 409)
         self.assertEqual(self.client.orders, [])
+
+    def set_config(self, key, value):
+        config = json.loads(self.config_path.read_text(encoding="utf-8"))
+        config[key] = value
+        self.config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    def test_transfer_requires_confirm_and_flag(self):
+        body = {
+            "fromAccount": "FUND", "toAccount": "UNIFIED",
+            "coin": "EUR", "amount": "10",
+        }
+
+        self.assertEqual(self.post("/api/testnet/transfer", body)[0], 400)
+        self.assertEqual(self.post("/api/testnet/transfer", {
+            **body, "confirmation": "CONFIRM",
+        }, secure=False)[0], 403)
+
+        status, result = self.post("/api/testnet/transfer", {
+            **body, "confirmation": "CONFIRM",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(result["status"], "SUCCESS")
+        self.assertEqual(self.client.transfers, [("EUR", "10", "FUND", "UNIFIED")])
+
+        self.assertEqual(self.post("/api/testnet/transfer", {
+            **body, "amount": "26", "confirmation": "CONFIRM",
+        })[0], 400)
+
+        self.set_config("testnet_asset_management", False)
+        self.assertEqual(self.post("/api/testnet/transfer", {
+            **body, "confirmation": "CONFIRM",
+        })[0], 409)
+        self.assertEqual(len(self.client.transfers), 1)
+
+    def test_convert_options_and_flow(self):
+        status, options = self.get("/api/testnet/convert/options?account=FUND")
+        self.assertEqual(status, 200)
+        self.assertEqual({item["kind"] for item in options["to"]}, {"fiat", "crypto"})
+        self.assertEqual(self.get("/api/testnet/convert/options?account=X")[0], 400)
+
+        status, quote = self.post("/api/testnet/convert/quote", {
+            "account": "FUND", "fromCoin": "USDT",
+            "toCoin": "BTC", "amount": "10",
+        })
+        self.assertEqual(status, 200)
+        quote_id = quote["quoteTxId"]
+
+        self.assertEqual(self.post("/api/testnet/convert/confirm", {
+            "quoteTxId": quote_id, "confirmation": "yes",
+        })[0], 400)
+        self.assertEqual(self.client.executed, [])
+
+        status, result = self.post("/api/testnet/convert/confirm", {
+            "quoteTxId": quote_id, "confirmation": "CONFIRM",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(result["exchangeStatus"], "processing")
+
+        self.assertEqual(self.post("/api/testnet/convert/confirm", {
+            "quoteTxId": quote_id, "confirmation": "CONFIRM",
+        })[0], 409)
+        self.assertEqual(self.client.executed, [quote_id])
+
+        status, data = self.get(
+            f"/api/testnet/convert/status?quoteTxId={quote_id}"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(data["exchangeStatus"], "success")
+
+    def test_expired_and_unknown_quotes_rejected(self):
+        self.client.quote_ttl_ms = -1
+        _, quote = self.post("/api/testnet/convert/quote", {
+            "account": "FUND", "fromCoin": "USDT",
+            "toCoin": "BTC", "amount": "10",
+        })
+
+        self.assertEqual(self.post("/api/testnet/convert/confirm", {
+            "quoteTxId": quote["quoteTxId"], "confirmation": "CONFIRM",
+        })[0], 409)
+        self.assertEqual(self.post("/api/testnet/convert/confirm", {
+            "quoteTxId": "unknown", "confirmation": "CONFIRM",
+        })[0], 400)
+        self.assertEqual(self.client.executed, [])
 
     def test_no_mainnet_execution_route(self):
         self.assertEqual(self.post("/api/mainnet/execute", {

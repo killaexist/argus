@@ -44,6 +44,7 @@
 - [ ] Этап 6 — реальные ордера Bybit с ручным подтверждением
 - [x] Этап 7a — локальный веб-интерфейс только для просмотра (127.0.0.1)
 - [x] Этап 7b — запуск анализа и подтверждение testnet-ордеров из веба (CSRF, Origin, ручной CONFIRM)
+- [x] Этап 7c — счета UNIFIED и FUND со всеми монетами, переводы и конвертация на Testnet после CONFIRM (`testnet_asset_management`)
 
 ## Команды
 
@@ -74,3 +75,7 @@ python3 -m argus.web         # веб-интерфейс http://127.0.0.1:8765
 - `argus/external.py` — RSS-новости, курсы валют, фондовые индексы
 - `argus/bybit_auth.py` — подписанный клиент только Bybit Testnet
 - `argus/execution.py` — лимитные ордера testnet после ручного CONFIRM
+- `argus/assets.py` — обзор счетов UNIFIED/FUND, переводы и конвертация testnet
+
+Счёт финансирования в API Bybit называется `FUND`, а не `FUNDING`. Fiat-Convert API
+доступен только брокерам; фиат виден в балансе `FUND` и в каталоге Convert.

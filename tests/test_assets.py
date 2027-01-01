@@ -2,7 +2,14 @@
 
 import unittest
 
-from argus.assets import account_overview
+from unittest import mock
+
+from argus.assets import (
+    account_overview,
+    convert_options,
+    request_quote,
+    transfer,
+)
 from argus.bybit_auth import BybitTestnetClient
 
 
@@ -11,6 +18,8 @@ class FakeAssetClient:
     def __init__(self, fail_fund=False):
         self.fail_fund = fail_fund
         self.unified_requests = []
+        self.transfers = []
+        self.quotes = []
 
     def wallet_balance(self):
         return {"list": [{
@@ -46,14 +55,33 @@ class FakeAssetClient:
     def convert_coins(self, account_type, side):
         if side == 0:
             return {"coins": [
-                {"coin": "USDT", "coinType": "crypto", "uBalance": "18000"},
-                {"coin": "EUR", "coinType": "fiat", "uBalance": "54.1"},
+                {"coin": "USDT", "coinType": "crypto", "uBalance": "18000",
+                 "balance": "18000", "singleFromMinLimit": "1",
+                 "singleFromMaxLimit": "5000"},
+                {"coin": "EUR", "coinType": "fiat", "uBalance": "54.1",
+                 "balance": "50"},
+                {"coin": "ETH", "coinType": "crypto", "balance": "0"},
             ]}
 
         return {"coins": [
             {"coin": "BTC", "coinType": "crypto"},
             {"coin": "EUR", "coinType": "fiat"},
+            {"coin": "DOGE", "coinType": "crypto", "disableTo": True},
         ]}
+
+    def inter_transfer(self, coin, amount, from_account, to_account):
+        self.transfers.append((coin, amount, from_account, to_account))
+        return {"transferId": "t-1", "status": "SUCCESS"}
+
+    def convert_quote(self, account_type, from_coin, to_coin, amount,
+                      from_type, to_type):
+        self.quotes.append((account_type, from_coin, to_coin, amount,
+                            from_type, to_type))
+        return {
+            "quoteTxId": "q-1", "fromCoin": from_coin, "toCoin": to_coin,
+            "fromAmount": amount, "toAmount": "42", "exchangeRate": "0.9",
+            "expiredTime": "1700000015000",
+        }
 
 
 class TestAccountOverview(unittest.TestCase):
@@ -86,6 +114,77 @@ class TestAccountOverview(unittest.TestCase):
         self.assertIn("fund unavailable", fund["error"])
 
 
+class TestTransfers(unittest.TestCase):
+
+    def setUp(self):
+        self.client = FakeAssetClient()
+
+    def test_transfer_within_available(self):
+        result = transfer(self.client, "FUND", "UNIFIED", "USDT", "1500.50")
+
+        self.assertEqual(result["status"], "SUCCESS")
+        self.assertEqual(
+            self.client.transfers, [("USDT", "1500.5", "FUND", "UNIFIED")]
+        )
+
+    def test_transfer_rejects_excess_and_bad_input(self):
+        cases = [
+            ("FUND", "UNIFIED", "USDT", "18000.01"),
+            ("FUND", "FUND", "USDT", "1"),
+            ("FUND", "SPOT", "USDT", "1"),
+            ("FUND", "UNIFIED", "USDT", "-1"),
+            ("FUND", "UNIFIED", "USDT", "NaN"),
+            ("FUND", "UNIFIED", "USDT", 5),
+        ]
+
+        for case in cases:
+            with self.subTest(case=case):
+                with self.assertRaises(ValueError):
+                    transfer(self.client, *case)
+
+        self.assertEqual(self.client.transfers, [])
+
+
+class TestConvert(unittest.TestCase):
+
+    def setUp(self):
+        self.client = FakeAssetClient()
+
+    def test_options_group_balances_and_targets(self):
+        data = convert_options(self.client, "FUND")
+
+        self.assertEqual([item["coin"] for item in data["from"]], ["USDT", "EUR"])
+        self.assertEqual(data["from"][1]["kind"], "fiat")
+        self.assertEqual([item["coin"] for item in data["to"]], ["BTC", "EUR"])
+
+    def test_quote_uses_coin_types(self):
+        quote = request_quote(self.client, "FUND", "USDT", "EUR", "10")
+
+        self.assertEqual(quote["quoteTxId"], "q-1")
+        self.assertEqual(quote["expiredTime"], 1700000015000)
+        self.assertEqual(
+            self.client.quotes,
+            [("FUND", "USDT", "EUR", "10", "crypto", "fiat")],
+        )
+
+    def test_quote_limits_and_availability(self):
+        cases = [
+            ("FUND", "USDT", "BTC", "0.5"),
+            ("FUND", "USDT", "BTC", "5001"),
+            ("FUND", "ETH", "BTC", "1"),
+            ("FUND", "USDT", "DOGE", "10"),
+            ("FUND", "USDT", "USDT", "10"),
+            ("SPOT", "USDT", "BTC", "10"),
+        ]
+
+        for case in cases:
+            with self.subTest(case=case):
+                with self.assertRaises(ValueError):
+                    request_quote(self.client, *case)
+
+        self.assertEqual(self.client.quotes, [])
+
+
 class TestAssetClientValidation(unittest.TestCase):
 
     def setUp(self):
@@ -105,6 +204,35 @@ class TestAssetClientValidation(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             self.client.coins_balance("FUND", [f"C{i}" for i in range(11)])
+
+    def test_transfer_and_convert_guards(self):
+        with self.assertRaises(ValueError):
+            self.client.inter_transfer("USDT", "1", "FUND", "FUND")
+
+        with self.assertRaises(ValueError):
+            self.client.inter_transfer("USDT", "1", "FUND", "CONTRACT")
+
+        with self.assertRaises(ValueError):
+            self.client.convert_quote("FUND", "USDT", "USDT", "1")
+
+        with self.assertRaises(ValueError):
+            self.client.convert_execute("../bad")
+
+    def test_inter_transfer_payload(self):
+        with mock.patch.object(
+            self.client, "_request", return_value={"status": "SUCCESS"}
+        ) as call:
+            self.client.inter_transfer("USDT", "5", "FUND", "UNIFIED")
+
+        method, path = call.call_args.args
+        body = call.call_args.kwargs["body"]
+        self.assertEqual((method, path), (
+            "POST", "/v5/asset/transfer/inter-transfer"
+        ))
+        self.assertEqual(body["fromAccountType"], "FUND")
+        self.assertEqual(body["toAccountType"], "UNIFIED")
+        self.assertEqual(len(body["transferId"]), 36)
+        self.assertIn("api-testnet.bybit.com", self.client.BASE_URL)
 
 
 if __name__ == "__main__":

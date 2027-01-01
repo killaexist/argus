@@ -6,7 +6,13 @@ const state = {
   tab: "main",
   orders: [],
   accounts: null,
-  pendingOrder: null,
+  operations: [],
+  management: "transfer",
+  transfer: { from: "FUND", coin: "" },
+  convert: { account: "FUND", from: "", to: "BTC", quote: null, timer: null },
+  convertOptions: {},
+  renderManagement: null,
+  pendingAction: null,
   polling: false,
   toastTimer: null,
 };
@@ -395,6 +401,7 @@ async function refreshBalance() {
   try {
     state.accounts = await api("/api/testnet/accounts");
     renderAccounts(state.accounts);
+    if (state.renderManagement && state.management === "transfer") state.renderManagement();
   } catch (error) {
     clear(target).append(element("p", error.message, "empty"));
   } finally {
@@ -403,16 +410,352 @@ async function refreshBalance() {
   }
 }
 
-function openConfirmation(item) {
-  state.pendingOrder = item;
+function confirmAction({ title, lines, submit, run }) {
+  state.pendingAction = run;
+  document.getElementById("confirm-title").textContent = title;
+  dialog.querySelector("button[type=submit]").textContent = submit;
   const detailsNode = clear(document.getElementById("confirm-details"));
-  const order = item.order;
-  detailsNode.append(element("p", `${order.category} ${order.symbol} · ${order.side}`));
-  detailsNode.append(element("p", `Количество: ${order.qty} · Цена: ${order.price}`));
-  detailsNode.append(element("p", `Стоп: ${item.signal.stop} · Цель: ${item.signal.target} · Макс. риск: ${item.max_loss || "—"}`, "muted"));
+  lines.forEach(([text, className]) => detailsNode.append(element("p", text, className)));
   document.getElementById("confirmation").value = "";
   dialog.showModal();
   document.getElementById("confirmation").focus();
+}
+
+function openConfirmation(item) {
+  const order = item.order;
+  confirmAction({
+    title: "Подтверждение Testnet-ордера",
+    submit: "Отправить на Testnet",
+    lines: [
+      [`${order.category} ${order.symbol} · ${order.side}`],
+      [`Количество: ${order.qty} · Цена: ${order.price}`],
+      [`Стоп: ${item.signal.stop} · Цель: ${item.signal.target} · Макс. риск: ${item.max_loss || "—"}`, "muted"],
+    ],
+    run: async (confirmation) => {
+      const result = await post("/api/testnet/execute", {
+        orderLinkId: order.orderLinkId,
+        confirmation,
+      });
+      item.submitted = true;
+      renderOrders();
+      logOperation(`Ордер ${order.symbol} ${order.side} ${order.qty}`, result.orderId || result.orderLinkId);
+      toast(`Testnet-ордер отправлен: ${result.orderId || result.orderLinkId}`);
+    },
+  });
+}
+
+const ACCOUNT_LABELS = { UNIFIED: "Единый торговый", FUND: "Финансирования" };
+
+function accountCoins(type) {
+  const account = ((state.accounts && state.accounts.accounts) || []).find((item) => item.type === type);
+  return account ? account.coins.filter((item) => Number(item.transferBalance) > 0) : [];
+}
+
+function select(id, options, value) {
+  const node = element("select");
+  node.id = id;
+  options.forEach((option) => {
+    if (option.group) {
+      const group = element("optgroup");
+      group.label = option.group;
+      option.items.forEach((item) => group.append(optionNode(item)));
+      if (option.items.length) node.append(group);
+    } else {
+      node.append(optionNode(option));
+    }
+  });
+  if (value !== undefined) node.value = value;
+  return node;
+}
+
+function optionNode({ value, label }) {
+  const node = element("option", label);
+  node.value = value;
+  return node;
+}
+
+function field(label, control) {
+  const node = element("label", undefined, "field");
+  node.append(element("span", label), control);
+  return node;
+}
+
+function amountField(id, onMax) {
+  const wrap = element("div", undefined, "amount");
+  const input = element("input");
+  input.id = id;
+  input.inputMode = "decimal";
+  input.autocomplete = "off";
+  input.placeholder = "0.00";
+  wrap.append(input, button("Макс", "link-button", onMax));
+  return wrap;
+}
+
+function logOperation(text, detail) {
+  state.operations.unshift({ time: new Date().toLocaleTimeString("ru"), text, detail });
+  logOperationsRender();
+}
+
+function renderTransfer(container) {
+  const form = clear(container);
+  const from = state.transfer.from;
+  const to = from === "UNIFIED" ? "FUND" : "UNIFIED";
+  const coins = accountCoins(from);
+  if (!coins.some((item) => item.coin === state.transfer.coin)) {
+    state.transfer.coin = coins.length ? coins[0].coin : "";
+  }
+
+  const route = element("div", undefined, "route");
+  const fromBox = element("div", undefined, "route-account");
+  fromBox.append(element("span", "Откуда", "metric-label"), element("strong", ACCOUNT_LABELS[from]));
+  const toBox = element("div", undefined, "route-account");
+  toBox.append(element("span", "Куда", "metric-label"), element("strong", ACCOUNT_LABELS[to]));
+  const swap = button("⇄", "swap", () => {
+    state.transfer.from = to;
+    swap.classList.add("spin");
+    setTimeout(() => renderTransfer(container), 180);
+  });
+  swap.title = "Поменять счета местами";
+  route.append(fromBox, swap, toBox);
+  form.append(route);
+
+  if (!coins.length) {
+    form.append(element("p", "На счёте-источнике нет средств для перевода", "empty"));
+    return;
+  }
+
+  const coin = select("transfer-coin", coins.map((item) => ({
+    value: item.coin,
+    label: `${item.coin}${item.kind === "fiat" ? " · фиат" : ""}`,
+  })), state.transfer.coin);
+  const current = () => coins.find((item) => item.coin === coin.value);
+  const available = element("p", "", "muted");
+  const updateAvailable = () => {
+    state.transfer.coin = coin.value;
+    available.textContent = `Доступно к переводу: ${metricValue(current().transferBalance)} ${coin.value}`;
+  };
+  coin.addEventListener("change", updateAvailable);
+  const amount = amountField("transfer-amount", () => {
+    document.getElementById("transfer-amount").value = current().transferBalance;
+  });
+  const row = element("div", undefined, "form-row");
+  row.append(field("Валюта", coin), field("Сумма", amount));
+  form.append(row, available);
+  updateAvailable();
+
+  const submit = button("Перевести", "primary", () => {
+    const value = document.getElementById("transfer-amount").value.trim().replace(",", ".");
+    if (!(Number(value) > 0)) {
+      toast("Введите сумму", true);
+      return;
+    }
+    confirmAction({
+      title: "Подтверждение перевода",
+      submit: "Перевести на Testnet",
+      lines: [
+        [`${value} ${coin.value}`],
+        [`${ACCOUNT_LABELS[from]} → ${ACCOUNT_LABELS[to]}`],
+        ["Перевод между вашими счетами Testnet, без вывода с биржи.", "muted"],
+      ],
+      run: async (confirmation) => {
+        const result = await post("/api/testnet/transfer", {
+          fromAccount: from,
+          toAccount: to,
+          coin: coin.value,
+          amount: value,
+          confirmation,
+        });
+        logOperation(`Перевод ${value} ${coin.value}: ${ACCOUNT_LABELS[from]} → ${ACCOUNT_LABELS[to]}`, result.status);
+        toast(`Перевод: ${result.status}`);
+        await refreshBalance();
+      },
+    });
+  });
+  form.append(submit);
+}
+
+async function loadConvertOptions(account) {
+  if (!state.convertOptions[account]) {
+    state.convertOptions[account] = await api(`/api/testnet/convert/options?account=${account}`);
+  }
+  return state.convertOptions[account];
+}
+
+async function renderConvert(container) {
+  const form = clear(container);
+  const account = select("convert-account", Object.entries(ACCOUNT_LABELS).map(([value, label]) => ({ value, label })), state.convert.account);
+  account.addEventListener("change", () => {
+    state.convert.account = account.value;
+    state.convert.quote = null;
+    renderConvert(container);
+  });
+  form.append(field("Счёт", account));
+  const loading = element("p", "Загрузка списка монет…", "muted");
+  form.append(loading);
+
+  let options;
+  try {
+    options = await loadConvertOptions(state.convert.account);
+  } catch (error) {
+    loading.textContent = error.message;
+    return;
+  }
+  loading.remove();
+
+  if (!options.from.length) {
+    form.append(element("p", "На этом счёте нет монет для конвертации", "empty"));
+    return;
+  }
+
+  const fromCoin = select("convert-from", options.from.map((item) => ({
+    value: item.coin,
+    label: `${item.coin} · ${metricValue(item.balance)}`,
+  })), state.convert.from);
+  const toCoin = select("convert-to", [
+    { group: "Криптовалюта", items: options.to.filter((item) => item.kind !== "fiat").map((item) => ({ value: item.coin, label: item.coin })) },
+    { group: "Фиат", items: options.to.filter((item) => item.kind === "fiat").map((item) => ({ value: item.coin, label: item.coin })) },
+  ], state.convert.to);
+  const source = () => options.from.find((item) => item.coin === fromCoin.value);
+  const limits = element("p", "", "muted");
+  const updateLimits = () => {
+    state.convert.from = fromCoin.value;
+    state.convert.to = toCoin.value;
+    const item = source();
+    const fiat = options.to.find((entry) => entry.coin === toCoin.value && entry.kind === "fiat");
+    limits.textContent = `Баланс: ${metricValue(item.balance)} ${item.coin} · лимит ${item.min || "—"}–${item.max || "—"}`
+      + (fiat ? " · фиатные направления на Testnet могут быть без ликвидности" : "");
+  };
+  fromCoin.addEventListener("change", updateLimits);
+  toCoin.addEventListener("change", updateLimits);
+  const amount = amountField("convert-amount", () => {
+    const item = source();
+    const max = Number(item.max) > 0 ? Math.min(Number(item.balance), Number(item.max)) : Number(item.balance);
+    document.getElementById("convert-amount").value = String(max);
+  });
+  const row = element("div", undefined, "form-row");
+  row.append(field("Отдаю", fromCoin), field("Получаю", toCoin), field("Сумма", amount));
+  form.append(row, limits);
+  if (!options.to.some((item) => item.kind === "fiat")) {
+    form.append(element("p", "Конвертация в фиат доступна только на счёте финансирования.", "muted"));
+  }
+  updateLimits();
+
+  const quoteBox = element("div", undefined, "quote");
+  quoteBox.id = "quote";
+  const requestQuote = button("Получить котировку", "primary", async () => {
+    requestQuote.disabled = true;
+    try {
+      state.convert.quote = await post("/api/testnet/convert/quote", {
+        account: state.convert.account,
+        fromCoin: fromCoin.value,
+        toCoin: toCoin.value,
+        amount: document.getElementById("convert-amount").value.trim().replace(",", "."),
+      });
+      renderQuote(quoteBox);
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      requestQuote.disabled = false;
+    }
+  });
+  form.append(requestQuote, quoteBox);
+}
+
+function renderQuote(container) {
+  clearInterval(state.convert.timer);
+  const quote = state.convert.quote;
+  const box = clear(container);
+  if (!quote) return;
+  const card = element("div", undefined, "quote-card");
+  card.append(element("div", `${metricValue(quote.fromAmount)} ${quote.fromCoin} → ${metricValue(quote.toAmount)} ${quote.toCoin}`, "quote-main"));
+  card.append(element("div", `Курс: 1 ${quote.fromCoin} = ${metricValue(quote.exchangeRate)} ${quote.toCoin}`, "muted"));
+  const bar = element("div", undefined, "quote-bar");
+  const fill = element("span");
+  bar.append(fill);
+  const left = element("span", "", "muted");
+  const confirm = button("Конвертировать", "danger", () => confirmAction({
+    title: "Подтверждение конвертации",
+    submit: "Конвертировать на Testnet",
+    lines: [
+      [`${quote.fromAmount} ${quote.fromCoin} → ${quote.toAmount} ${quote.toCoin}`],
+      [`Счёт: ${ACCOUNT_LABELS[quote.account]} · курс ${quote.exchangeRate}`, "muted"],
+      ["Котировка действует 15 секунд.", "muted"],
+    ],
+    run: async (confirmation) => {
+      const result = await post("/api/testnet/convert/confirm", { quoteTxId: quote.quoteTxId, confirmation });
+      state.convert.quote = null;
+      renderQuote(container);
+      const status = await waitConvert(result.quoteTxId, result.exchangeStatus);
+      logOperation(`Конвертация ${quote.fromAmount} ${quote.fromCoin} → ${quote.toCoin}`, status);
+      toast(`Конвертация: ${status}`, status !== "success");
+      state.convertOptions = {};
+      await refreshBalance();
+    },
+  }));
+  card.append(bar, left, confirm);
+  box.append(card);
+
+  const total = Math.max(quote.expiredTime - Date.now(), 1);
+  const tick = () => {
+    const remaining = quote.expiredTime - Date.now();
+    fill.style.transform = `scaleX(${Math.max(remaining / total, 0)})`;
+    if (remaining <= 0) {
+      clearInterval(state.convert.timer);
+      left.textContent = "Котировка истекла";
+      confirm.disabled = true;
+      card.classList.add("expired");
+    } else {
+      left.textContent = `Действует ещё ${Math.ceil(remaining / 1000)} с`;
+    }
+  };
+  tick();
+  state.convert.timer = setInterval(tick, 200);
+}
+
+async function waitConvert(quoteTxId, status) {
+  for (let attempt = 0; attempt < 15 && !["success", "failure"].includes(status); attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    status = (await api(`/api/testnet/convert/status?quoteTxId=${encodeURIComponent(quoteTxId)}`)).exchangeStatus;
+  }
+  return status || "unknown";
+}
+
+function renderManagement(section) {
+  const enabled = state.session && state.session.testnet_asset_management;
+  section.append(element("p", enabled
+    ? "Переводы между счетами и конвертация выполняются только на Testnet после ввода CONFIRM."
+    : "Управление выключено. Установите testnet_asset_management: true в config/core.json и перезагрузите страницу.", "muted"));
+  if (!enabled) return;
+  const switcher = element("div", undefined, "segmented");
+  const body = element("div", undefined, "management-body");
+  const show = (mode) => {
+    state.management = mode;
+    switcher.querySelectorAll("button").forEach((node) => node.classList.toggle("active", node.dataset.mode === mode));
+    body.classList.remove("entering");
+    requestAnimationFrame(() => body.classList.add("entering"));
+    if (mode === "transfer") renderTransfer(body);
+    else renderConvert(body);
+  };
+  [["transfer", "Перевод"], ["convert", "Конвертация"]].forEach(([mode, label]) => {
+    const node = button(label, "segment", () => show(mode));
+    node.dataset.mode = mode;
+    switcher.append(node);
+  });
+  section.append(switcher, body);
+  state.renderManagement = () => show(state.management);
+  show(state.management);
+  section.append(element("h3", "Операции за сессию"));
+  const operations = element("div");
+  operations.id = "operations";
+  section.append(operations);
+  logOperationsRender();
+}
+
+function logOperationsRender() {
+  const target = document.getElementById("operations");
+  if (!target) return;
+  clear(target);
+  table(target, [["Время", "time"], ["Операция", "text"], ["Результат", "detail"]], state.operations);
 }
 
 function renderOrders() {
@@ -473,6 +816,8 @@ function renderTestnet() {
   const balances = element("div", undefined, "balances");
   balances.id = "balances";
   balance.append(balances);
+  state.renderManagement = null;
+  renderManagement(section(panel, "Управление средствами"));
   if (state.accounts) renderAccounts(state.accounts);
   else refreshBalance();
 
@@ -500,16 +845,14 @@ function renderTestnet() {
 async function submitConfirmation(event) {
   event.preventDefault();
   const submit = dialog.querySelector("button[type=submit]");
+  const run = state.pendingAction;
+  if (!run) return;
   submit.disabled = true;
   try {
-    const result = await post("/api/testnet/execute", {
-      orderLinkId: state.pendingOrder.order.orderLinkId,
-      confirmation: document.getElementById("confirmation").value,
-    });
-    state.pendingOrder.submitted = true;
+    const confirmation = document.getElementById("confirmation").value;
+    if (confirmation !== "CONFIRM") throw new Error("Введите CONFIRM заглавными буквами");
     dialog.close();
-    renderOrders();
-    toast(`Testnet-ордер отправлен: ${result.orderId || result.orderLinkId}`);
+    await run(confirmation);
   } catch (error) {
     toast(error.message, true);
   } finally {
@@ -547,7 +890,7 @@ async function init() {
   document.querySelectorAll(".tab").forEach((node) => node.addEventListener("click", () => switchTab(node.dataset.tab)));
   document.getElementById("confirm-form").addEventListener("submit", submitConfirmation);
   document.getElementById("confirm-cancel").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => { state.pendingOrder = null; });
+  dialog.addEventListener("close", () => { state.pendingAction = null; });
   try {
     state.session = await api("/api/session");
     await loadReport();

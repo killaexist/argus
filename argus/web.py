@@ -7,13 +7,20 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 
 from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
-from .assets import account_overview
+from .assets import (
+    account_overview,
+    convert_options,
+    request_quote,
+    transfer,
+)
 from .bybit_auth import BybitTestnetClient, load_env
 from .config import load_config
 from .execution import build_order, order_link_id, testnet_status
@@ -127,9 +134,21 @@ def create_server(
     runner = analysis_runner or AnalysisRunner(config_path)
     execution_lock = threading.Lock()
     submitted_orders = set()
+    asset_lock = threading.Lock()
+    quotes = {}
 
     def config() -> dict:
         return load_config(config_path)
+
+    def require_asset_management() -> None:
+        if config().get("testnet_asset_management") is not True:
+            raise RuntimeError(
+                "testnet_asset_management отключён в config/core.json"
+            )
+
+    def require_confirmation(body: dict) -> None:
+        if body.get("confirmation") != "CONFIRM":
+            raise ValueError("Введите CONFIRM для подтверждения")
 
     def client():
         if client_factory is not None:
@@ -149,14 +168,21 @@ def create_server(
             if not self._valid_host():
                 return
 
-            path = self.path.split("?", 1)[0]
+            path, _, raw_query = self.path.partition("?")
+            query = {
+                key: values[-1] for key, values in parse_qs(raw_query).items()
+            }
 
             try:
                 if path == "/api/session":
+                    settings = config()
                     self._send_json(HTTPStatus.OK, {
                         "csrf_token": csrf_token,
-                        "testnet_execution": config().get(
+                        "testnet_execution": settings.get(
                             "testnet_execution", False
+                        ),
+                        "testnet_asset_management": settings.get(
+                            "testnet_asset_management", False
                         ),
                         "mainnet_execution": False,
                         "job": runner.snapshot(),
@@ -175,6 +201,30 @@ def create_server(
                     self._send_json(HTTPStatus.OK, testnet_status(client()))
                 elif path == "/api/testnet/accounts":
                     self._send_json(HTTPStatus.OK, account_overview(client()))
+                elif path == "/api/testnet/convert/options":
+                    self._send_json(HTTPStatus.OK, convert_options(
+                        client(), query.get("account", "")
+                    ))
+                elif path == "/api/testnet/convert/status":
+                    quote_id = query.get("quoteTxId", "")
+
+                    with asset_lock:
+                        quote = quotes.get(quote_id)
+
+                    if quote is None:
+                        raise ValueError("Котировка не найдена")
+
+                    result = client().convert_result(
+                        quote_id, quote["account"]
+                    ).get("result", {})
+                    self._send_json(HTTPStatus.OK, {
+                        "quoteTxId": quote_id,
+                        "exchangeStatus": result.get("exchangeStatus"),
+                        "fromCoin": result.get("fromCoin"),
+                        "toCoin": result.get("toCoin"),
+                        "fromAmount": result.get("fromAmount"),
+                        "toAmount": result.get("toAmount"),
+                    })
                 elif path in STATIC_FILES:
                     name, content_type = STATIC_FILES[path]
                     self._send(
@@ -186,6 +236,8 @@ def create_server(
                     self._send_json(
                         HTTPStatus.NOT_FOUND, {"error": "not found"}
                     )
+            except ValueError as error:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             except Exception as error:
                 self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(error)})
 
@@ -240,6 +292,12 @@ def create_server(
                     self._prepare_orders()
                 elif path == "/api/testnet/execute":
                     self._execute_order(body)
+                elif path == "/api/testnet/transfer":
+                    self._transfer(body)
+                elif path == "/api/testnet/convert/quote":
+                    self._quote(body)
+                elif path == "/api/testnet/convert/confirm":
+                    self._confirm_quote(body)
                 else:
                     self._send_json(
                         HTTPStatus.NOT_FOUND, {"error": "not found"}
@@ -328,6 +386,72 @@ def create_server(
                 "category": order["category"],
                 "orderId": response.get("orderId"),
                 "orderLinkId": response.get("orderLinkId", link_id),
+            })
+
+        def _transfer(self, body: dict):
+            require_confirmation(body)
+            require_asset_management()
+
+            with asset_lock:
+                result = transfer(
+                    client(),
+                    body.get("fromAccount"),
+                    body.get("toAccount"),
+                    body.get("coin"),
+                    body.get("amount"),
+                )
+
+            self._send_json(HTTPStatus.OK, result)
+
+        def _quote(self, body: dict):
+            require_asset_management()
+            quote = request_quote(
+                client(),
+                body.get("account"),
+                body.get("fromCoin"),
+                body.get("toCoin"),
+                body.get("amount"),
+            )
+
+            if not quote.get("quoteTxId"):
+                raise RuntimeError("Bybit не вернул котировку")
+
+            with asset_lock:
+                now = time.time() * 1000
+
+                for key in [
+                    key for key, item in quotes.items()
+                    if item["expiredTime"] < now - 600_000
+                ]:
+                    quotes.pop(key)
+
+                quotes[quote["quoteTxId"]] = {**quote, "used": False}
+
+            self._send_json(HTTPStatus.OK, quote)
+
+        def _confirm_quote(self, body: dict):
+            require_confirmation(body)
+            require_asset_management()
+            quote_id = body.get("quoteTxId")
+
+            with asset_lock:
+                quote = quotes.get(quote_id)
+
+                if quote is None:
+                    raise ValueError("Котировка не найдена")
+
+                if quote["used"]:
+                    raise RuntimeError("Котировка уже использована")
+
+                if quote["expiredTime"] <= time.time() * 1000:
+                    raise RuntimeError("Котировка истекла, запросите новую")
+
+                quote["used"] = True
+
+            result = client().convert_execute(quote_id)
+            self._send_json(HTTPStatus.OK, {
+                "quoteTxId": quote_id,
+                "exchangeStatus": result.get("exchangeStatus"),
             })
 
         def _origins(self) -> tuple[str, str]:

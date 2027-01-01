@@ -6,6 +6,7 @@ import json
 import os
 import re
 import time
+import uuid
 
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -233,6 +234,80 @@ class BybitTestnetClient:
             "GET",
             "/v5/asset/exchange/query-coin-list",
             {"accountType": ASSET_ACCOUNTS[account_type], "side": side},
+        )
+
+    def inter_transfer(
+        self,
+        coin: str,
+        amount: str,
+        from_account: str,
+        to_account: str,
+    ) -> dict:
+        self._check_coin(coin)
+        self._check_account(from_account)
+        self._check_account(to_account)
+
+        if from_account == to_account:
+            raise ValueError("Счета перевода должны различаться")
+
+        return self._request("POST", "/v5/asset/transfer/inter-transfer", body={
+            "transferId": str(uuid.uuid4()),
+            "coin": coin,
+            "amount": amount,
+            "fromAccountType": from_account,
+            "toAccountType": to_account,
+        })
+
+    def convert_quote(
+        self,
+        account_type: str,
+        from_coin: str,
+        to_coin: str,
+        amount: str,
+        from_type: str = "crypto",
+        to_type: str = "crypto",
+    ) -> dict:
+        self._check_account(account_type)
+        self._check_coin(from_coin)
+        self._check_coin(to_coin)
+
+        if from_coin == to_coin:
+            raise ValueError("Монеты конвертации должны различаться")
+
+        if {from_type, to_type} - {"crypto", "fiat"}:
+            raise ValueError("Некорректный тип монеты")
+
+        return self._request("POST", "/v5/asset/exchange/quote-apply", body={
+            "accountType": ASSET_ACCOUNTS[account_type],
+            "fromCoin": from_coin,
+            "toCoin": to_coin,
+            "requestCoin": from_coin,
+            "requestAmount": amount,
+            "fromCoinType": from_type,
+            "toCoinType": to_type,
+        })
+
+    def convert_execute(self, quote_tx_id: str) -> dict:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", quote_tx_id or ""):
+            raise ValueError("Некорректный quoteTxId")
+
+        return self._request("POST", "/v5/asset/exchange/convert-execute", body={
+            "quoteTxId": quote_tx_id,
+        })
+
+    def convert_result(self, quote_tx_id: str, account_type: str) -> dict:
+        self._check_account(account_type)
+
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", quote_tx_id or ""):
+            raise ValueError("Некорректный quoteTxId")
+
+        return self._request(
+            "GET",
+            "/v5/asset/exchange/convert-result-query",
+            {
+                "quoteTxId": quote_tx_id,
+                "accountType": ASSET_ACCOUNTS[account_type],
+            },
         )
 
     def instrument(self, symbol: str, category: str) -> dict:

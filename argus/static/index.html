@@ -30,14 +30,14 @@
 
   <dialog id="confirm-dialog">
     <form id="confirm-form">
-      <h2>Подтверждение Testnet-ордера</h2>
+      <h2 id="confirm-title">Подтверждение</h2>
       <div id="confirm-details"></div>
       <label for="confirmation">Введите CONFIRM</label>
       <input id="confirmation" name="confirmation" autocomplete="off" required>
-      <p class="muted">Ордер будет отправлен на Bybit Testnet. Mainnet недоступен.</p>
+      <p class="muted">Операция выполняется только на Bybit Testnet. Mainnet недоступен.</p>
       <div class="dialog-actions">
         <button type="button" id="confirm-cancel" class="secondary">Отмена</button>
-        <button type="submit" class="danger">Отправить на Testnet</button>
+        <button type="submit" class="danger">Подтвердить</button>
       </div>
     </form>
   </dialog>
