@@ -2,10 +2,12 @@
 
 import json
 import subprocess
+import tempfile
 
 from decimal import Decimal
 
 from .domain import CurrencyRate, MarketIndex, NewsItem
+from .isolation import agent_environment
 from .reports import serialize_external
 from .risk import AccountState, RiskLimits, TradeIdea, evaluate
 
@@ -21,18 +23,24 @@ class MozgClient:
     def run(self, model: str, prompt: str) -> dict:
 
         try:
-            process = subprocess.run(
-                [
-                    "mozg", "run",
-                    "--format", "json",
-                    "-m", model,
-                    "--no-stdin",
-                    prompt,
-                ],
-                capture_output=True,
-                text=True,
-                timeout=self.timeout,
-            )
+            with tempfile.TemporaryDirectory(prefix="argus-agent-") as workdir:
+                process = subprocess.run(
+                    [
+                        "mozg", "run",
+                        "--format", "json",
+                        "--pure",
+                        "--dir", workdir,
+                        "-m", model,
+                        "--no-stdin",
+                        prompt,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout,
+                    cwd=workdir,
+                    env=agent_environment(),
+                    stdin=subprocess.DEVNULL,
+                )
         except FileNotFoundError as error:
             raise RuntimeError("mozg CLI не найден в PATH") from error
         except subprocess.TimeoutExpired as error:

@@ -1,6 +1,7 @@
 """Тесты веб-интерфейса без сетевых вызовов."""
 
 import json
+import os
 import subprocess
 import tempfile
 import threading
@@ -281,7 +282,8 @@ class TestWeb(unittest.TestCase):
     def test_analysis_runs_in_background(self):
         completed = subprocess.CompletedProcess([], 0, "report saved", "")
 
-        with mock.patch("argus.web.subprocess.run", return_value=completed) as run:
+        with mock.patch.dict(os.environ, {"BYBIT_TESTNET_API_KEY": "secret"}), \
+                mock.patch("argus.web.subprocess.run", return_value=completed) as run:
             status, job = self.post("/api/analysis", {
                 "offline": True,
                 "no_agents": True,
@@ -293,6 +295,7 @@ class TestWeb(unittest.TestCase):
         self.assertEqual(job["status"], "done")
         self.assertEqual(job["output"], "report saved")
         command = run.call_args.args[0]
+        self.assertNotIn("BYBIT_TESTNET_API_KEY", run.call_args.kwargs["env"])
         self.assertIn("--offline", command)
         self.assertIn("--no-agents", command)
         self.assertNotIn("--testnet-execute", command)

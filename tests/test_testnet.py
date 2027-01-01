@@ -102,6 +102,29 @@ class TestAuth(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 BybitTestnetClient()
 
+    def test_from_env_file_does_not_export_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / ".env"
+            path.write_text(
+                "BYBIT_TESTNET_API_KEY=file-key\n"
+                "BYBIT_TESTNET_API_SECRET=file-secret\n",
+                encoding="utf-8",
+            )
+
+            with mock.patch.dict(os.environ, {"PATH": "/bin"}, clear=True):
+                client = BybitTestnetClient.from_env_file(str(path))
+
+                self.assertEqual(client.api_key, "file-key")
+                self.assertEqual(client.api_secret, "file-secret")
+                self.assertNotIn("BYBIT_TESTNET_API_KEY", os.environ)
+                self.assertNotIn("BYBIT_TESTNET_API_SECRET", os.environ)
+
+    def test_from_env_file_missing_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.dict(os.environ, {}, clear=True):
+                with self.assertRaises(RuntimeError):
+                    BybitTestnetClient.from_env_file(str(Path(directory) / ".env"))
+
     def test_leverage_guard(self):
         client = BybitTestnetClient("key", "secret")
 

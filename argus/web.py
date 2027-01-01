@@ -23,8 +23,9 @@ from .assets import (
     request_quote,
     transfer,
 )
-from .bybit_auth import BybitTestnetClient, load_env
+from .bybit_auth import BybitTestnetClient
 from .config import load_config
+from .isolation import without_secrets
 from .execution import build_order, order_link_id, testnet_status
 
 
@@ -106,6 +107,7 @@ class AnalysisRunner:
                 capture_output=True,
                 text=True,
                 timeout=3600,
+                env=without_secrets(),
             )
             output = "\n".join(
                 part.strip() for part in (process.stdout, process.stderr)
@@ -162,8 +164,7 @@ def create_server(
         if client_factory is not None:
             return client_factory()
 
-        load_env()
-        return BybitTestnetClient()
+        return BybitTestnetClient.from_env_file()
 
     def executable_signals() -> list[dict]:
         report = latest_report(reports_directory) or {}

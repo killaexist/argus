@@ -22,7 +22,7 @@ ASSET_ACCOUNTS = {
 }
 
 
-def load_env(path: str = ".env") -> dict:
+def load_env(path: str = ".env", export: bool = True) -> dict:
     file = Path(path)
     loaded = {}
 
@@ -48,10 +48,26 @@ def load_env(path: str = ".env") -> dict:
         if not key:
             continue
 
-        os.environ.setdefault(key, value)
+        if export:
+            os.environ.setdefault(key, value)
+
         loaded[key] = value
 
     return loaded
+
+
+def resolve_credentials(values) -> tuple[str, str]:
+    key = values.get("BYBIT_TESTNET_API_KEY", "")
+    secret = values.get("BYBIT_TESTNET_API_SECRET", "")
+    testnet_flag = values.get("BYBIT_TESTNET", "").lower() in (
+        "1", "true", "yes", "on"
+    )
+
+    if (not key or not secret) and testnet_flag:
+        key = key or values.get("BYBIT_API_KEY", "")
+        secret = secret or values.get("BYBIT_API_SECRET", "")
+
+    return key, secret
 
 
 class BybitTestnetClient:
@@ -65,22 +81,13 @@ class BybitTestnetClient:
         recv_window: int = 5000,
         timeout: int = 12,
     ):
-        self.api_key = api_key or os.getenv("BYBIT_TESTNET_API_KEY", "")
-        self.api_secret = api_secret or os.getenv(
-            "BYBIT_TESTNET_API_SECRET", ""
-        )
-        testnet_flag = os.getenv("BYBIT_TESTNET", "").lower() in (
-            "1", "true", "yes", "on"
-        )
+        if not api_key or not api_secret:
+            key, secret = resolve_credentials(os.environ)
+            api_key = api_key or key
+            api_secret = api_secret or secret
 
-        if (
-            (not self.api_key or not self.api_secret)
-            and testnet_flag
-        ):
-            self.api_key = self.api_key or os.getenv("BYBIT_API_KEY", "")
-            self.api_secret = self.api_secret or os.getenv(
-                "BYBIT_API_SECRET", ""
-            )
+        self.api_key = api_key or ""
+        self.api_secret = api_secret or ""
 
         if not self.api_key or not self.api_secret:
             raise RuntimeError(
@@ -110,6 +117,12 @@ class BybitTestnetClient:
     def _check_category(category: str) -> None:
         if category not in ALLOWED_CATEGORIES:
             raise ValueError("Допускаются только spot и linear")
+
+    @classmethod
+    def from_env_file(cls, path: str = ".env", **options) -> "BybitTestnetClient":
+        values = {**os.environ, **load_env(path, export=False)}
+        key, secret = resolve_credentials(values)
+        return cls(key or None, secret or None, **options)
 
     def signature(self, timestamp: str, payload: str) -> str:
         message = (

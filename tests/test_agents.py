@@ -1,15 +1,21 @@
 """Тесты конвейера агентов без вызовов сети."""
 
 import json
+import os
+import subprocess
 import unittest
 
 from decimal import Decimal
+from pathlib import Path
+from unittest import mock
 
 from argus.agents import (
+    MozgClient,
     extract_text,
     parse_json_response,
     run_pipeline,
 )
+from argus.isolation import agent_environment, without_secrets
 
 
 RESULTS = [{
@@ -78,6 +84,67 @@ class TestMozgParsing(unittest.TestCase):
     def test_parse_invalid(self):
         with self.assertRaises(RuntimeError):
             parse_json_response("no json here")
+
+
+class TestAgentIsolation(unittest.TestCase):
+
+    SECRETS = {
+        "BYBIT_TESTNET_API_KEY": "k",
+        "BYBIT_TESTNET_API_SECRET": "s",
+        "BYBIT_API_KEY": "k2",
+        "GIGACHAT_TOKEN": "t",
+        "OPENAI_API_KEY": "o",
+        "DB_PASSWORD": "p",
+    }
+
+    def test_agent_environment_is_allowlist_without_secrets(self):
+        source = {
+            **self.SECRETS,
+            "PATH": "/usr/bin", "HOME": "/home/u", "LANG": "C.UTF-8",
+            "LC_ALL": "C", "XDG_CONFIG_HOME": "/home/u/.config",
+            "HTTPS_PROXY": "http://proxy:3128", "PYTHONPATH": "/project",
+            "PWD": "/project", "XDG_AUTH_TOKEN": "x",
+        }
+        env = agent_environment(source)
+
+        self.assertEqual(set(env), {
+            "PATH", "HOME", "LANG", "LC_ALL", "XDG_CONFIG_HOME", "HTTPS_PROXY",
+        })
+
+    def test_without_secrets_keeps_regular_variables(self):
+        env = without_secrets({**self.SECRETS, "PATH": "/bin", "LANG": "C"})
+
+        self.assertEqual(env, {"PATH": "/bin", "LANG": "C"})
+
+    def test_mozg_runs_isolated(self):
+        stdout = json.dumps({"type": "text", "part": {"text": '{"ok": true}'}})
+        completed = subprocess.CompletedProcess([], 0, stdout, "")
+        seen = {}
+
+        def fake_run(command, **kwargs):
+            seen["command"] = command
+            seen["kwargs"] = kwargs
+            seen["dir_exists"] = Path(kwargs["cwd"]).is_dir()
+            seen["dir_empty"] = not any(Path(kwargs["cwd"]).iterdir())
+            return completed
+
+        with mock.patch.dict(os.environ, self.SECRETS), \
+                mock.patch("argus.agents.subprocess.run", side_effect=fake_run):
+            self.assertEqual(MozgClient().run("test/model", "prompt"), {"ok": True})
+
+        command, kwargs = seen["command"], seen["kwargs"]
+        workdir = kwargs["cwd"]
+        project = Path(__file__).resolve().parents[1]
+
+        self.assertTrue(seen["dir_exists"] and seen["dir_empty"])
+        self.assertFalse(Path(workdir).resolve().is_relative_to(project))
+        self.assertFalse(Path(workdir).exists())
+        self.assertEqual(command[command.index("--dir") + 1], workdir)
+        self.assertIn("--pure", command)
+        self.assertNotIn("--auto", command)
+        self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+        self.assertTrue(set(self.SECRETS).isdisjoint(kwargs["env"]))
+        self.assertNotIn("k", kwargs["env"].values())
 
 
 class TestPipeline(unittest.TestCase):

@@ -11,7 +11,7 @@ from .analytics import analyze, analyze_derivatives
 from .assets import account_overview
 from .backtest import run_backtest
 from .bybit import BybitCollector
-from .bybit_auth import BybitTestnetClient, load_env
+from .bybit_auth import BybitTestnetClient
 from .config import load_config
 from .execution import execute_signals, testnet_status
 from .external import ExternalCollector
@@ -214,8 +214,7 @@ def main() -> int:
 
     if args.testnet_status:
         try:
-            load_env()
-            client = BybitTestnetClient()
+            client = BybitTestnetClient.from_env_file()
             status = testnet_status(client)
             status.update(account_overview(client))
             print(json.dumps(status, ensure_ascii=False, indent=2))

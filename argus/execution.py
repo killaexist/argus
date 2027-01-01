@@ -5,7 +5,7 @@ import json
 
 from decimal import Decimal, ROUND_DOWN
 
-from .bybit_auth import BybitTestnetClient, load_env
+from .bybit_auth import BybitTestnetClient
 
 
 def quantize_step(value: Decimal, step: Decimal) -> Decimal:
@@ -84,8 +84,7 @@ def build_order(signal: dict, instrument: dict) -> dict:
 
 def testnet_status(client: BybitTestnetClient | None = None) -> dict:
     if client is None:
-        load_env()
-        client = BybitTestnetClient()
+        client = BybitTestnetClient.from_env_file()
 
     info = client.api_info()
     wallet = client.wallet_balance()
@@ -124,8 +123,7 @@ def execute_signals(
         )
 
     if client is None:
-        load_env()
-        client = BybitTestnetClient()
+        client = BybitTestnetClient.from_env_file()
 
     results = []
 
