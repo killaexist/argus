@@ -58,7 +58,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - `bybit.py` — публичное API Bybit (kline, funding, open interest)
 - `external.py` — RSS-новости, курсы валют, фондовые индексы
 - `domain.py` — dataclass-модели и их валидация
-- `storage.py` — SQLite-репозиторий с миграциями
+- `storage.py` — SQLite-репозиторий; схема в версионированных миграциях `migrations/` (`migrations.py`)
 - `analytics.py`, `indicators.py` — метрики, RSI, ATR, EMA, тренд по таймфреймам
 - `risk.py` — детерминированный Risk Engine, `HARD_CAPS`, размер позиции
 - `agents.py` — конвейер Mozg CLI (сейчас 3 роли, цель — 6 через `LLMClient`)
