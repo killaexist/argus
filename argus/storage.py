@@ -1478,3 +1478,84 @@ class SQLiteRepository:
             }
             for row in reversed(rows)
         ]
+
+
+    def load_kill_switch(self) -> dict | None:
+        row = self.connection.execute("""
+            SELECT active, reason, triggered_by, updated_at_ms
+            FROM kill_switch
+            WHERE id = 1
+        """).fetchone()
+        if row is None:
+            return None
+        return {
+            "active": bool(row[0]),
+            "reason": row[1],
+            "triggered_by": row[2],
+            "updated_at_ms": row[3],
+        }
+
+    def save_kill_switch(
+        self,
+        active: bool,
+        reason: str,
+        triggered_by: str,
+        updated_at_ms: int,
+    ) -> None:
+        with self.connection:
+            self.connection.execute("""
+                INSERT INTO kill_switch (
+                    id, active, reason, triggered_by, updated_at_ms
+                )
+                VALUES (1, ?, ?, ?, ?)
+                ON CONFLICT (id) DO UPDATE SET
+                    active = excluded.active,
+                    reason = excluded.reason,
+                    triggered_by = excluded.triggered_by,
+                    updated_at_ms = excluded.updated_at_ms
+            """, (
+                1 if active else 0,
+                reason,
+                triggered_by,
+                int(updated_at_ms),
+            ))
+
+    def save_audit_log(
+        self,
+        event: str,
+        actor: str,
+        details: dict,
+        created_at_ms: int,
+    ) -> None:
+        with self.connection:
+            self.connection.execute("""
+                INSERT INTO audit_log (
+                    created_at_ms, event, actor, details
+                )
+                VALUES (?, ?, ?, ?)
+            """, (
+                int(created_at_ms),
+                event,
+                actor,
+                json.dumps(
+                    details, ensure_ascii=False, sort_keys=True,
+                    default=str,
+                ),
+            ))
+
+    def load_audit_log(self, limit: int = 100) -> list[dict]:
+        rows = self.connection.execute("""
+            SELECT created_at_ms, event, actor, details
+            FROM audit_log
+            ORDER BY created_at_ms DESC, id DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+        return [
+            {
+                "created_at_ms": row[0],
+                "event": row[1],
+                "actor": row[2],
+                "details": json.loads(row[3]),
+            }
+            for row in reversed(rows)
+        ]

@@ -44,6 +44,9 @@ python3 -m argus.maintenance backup   # бэкап БД с проверкой в
 python3 -m argus.maintenance retention  # очистка старого потока
 python3 -m argus.maintenance archive  # Parquet-архив (нужен extra archive)
 python3 -m argus.maintenance acceptance --hours 72  # проверка 72-часовой приёмки
+python3 -m argus.maintenance kill-switch  # статус kill switch
+python3 -m argus.maintenance kill-switch --action enable --reason manual --actor owner
+python3 -m argus.maintenance kill-switch --action disable --actor owner --confirm CONFIRM
 .venv/bin/pytest
 .venv/bin/ruff check .
 .venv/bin/mypy
@@ -73,6 +76,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - `microstructure.py`, `regime.py`, `models.py` — спред/дисбаланс/CVD/проскальзывание, режим рынка, правила, логистическая регрессия и LightGBM (extra `ml`)
 - `decision.py` — Decision Engine: `BUY/SELL/HOLD/REDUCE/EXIT/WAIT/NO_TRADE`, EV и нижняя оценка EV, свежесть данных, отчёт решения и сохранение в `trade_decisions`/`risk_checks`
 - `intents.py` — уникальные `order_intents` (`intent_id`), повторная risk-проверка перед исполнением, сохранение `executions`
+- `kill_switch.py` — kill switch (ручной/автоматические триггеры), безопасная блокировка входов, аудит
+- `notifications.py` — опциональные Telegram-уведомления без новых зависимостей и утечки токена
 - `risk.py` — детерминированный Risk Engine, `HARD_CAPS`, размер позиции
 - `agents.py` — конвейер Mozg CLI (сейчас 3 роли, цель — 6 через `LLMClient`)
 - `isolation.py` — окружение агентов по белому списку и очистка секретов для дочерних процессов

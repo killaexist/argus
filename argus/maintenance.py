@@ -7,6 +7,7 @@ from .archive import export_history_archive
 from .backup import backup_database, restore_backup
 from .config import load_config
 from .health import run_health_check
+from .kill_switch import get_state, reset, trigger
 from .quality import build_acceptance_report
 from .retention import purge_old_stream_data
 from .storage import SQLiteRepository
@@ -32,6 +33,16 @@ def build_parser() -> argparse.ArgumentParser:
         "acceptance", help="Проверить 72-часовую приёмку этапа 1"
     )
     acceptance.add_argument("--hours", type=float, default=72.0)
+    kill = commands.add_parser(
+        "kill-switch", help="Статус и управление kill switch"
+    )
+    kill.add_argument(
+        "--action", choices=("status", "enable", "disable"),
+        default="status",
+    )
+    kill.add_argument("--reason", default="manual")
+    kill.add_argument("--actor", default="owner")
+    kill.add_argument("--confirm", default="")
     return parser
 
 
@@ -89,6 +100,27 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result["ok"] else 1
+
+        if args.command == "kill-switch":
+            try:
+                if args.action == "enable":
+                    state = trigger(storage, args.reason, args.actor)
+                elif args.action == "disable":
+                    state = reset(
+                        storage, args.actor, args.confirm
+                    )
+                else:
+                    state = get_state(storage)
+                result = state.to_dict()
+                result["ok"] = True
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return 0
+            except ValueError as error:
+                print(json.dumps(
+                    {"ok": False, "error": str(error)},
+                    ensure_ascii=False, indent=2,
+                ))
+                return 1
 
     finally:
         storage.close()

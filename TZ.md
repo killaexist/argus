@@ -199,7 +199,7 @@ flowchart TD
 | `RISK-09` | Возраст рыночных данных при решении | 10 с | `[x]` |
 
 - `RISK-10` `[x]` Проверка до сделки и повторно перед исполнением (`risk_checks` со стадией `preexecute` в paper и testnet; позиция контролируется в `PaperEngine`).
-- `RISK-11` `[ ]` Kill switch: вручную, по убыткам, потере связи, расхождению позиций, повреждению данных.
+- `RISK-11` `[x]` Kill switch: вручную, по убыткам, потере связи, расхождению позиций, повреждению данных (`argus/kill_switch.py`, таблицы `kill_switch`/`audit_log`, CLI `maintenance kill-switch`).
 - `RISK-12` `[x]` Для каждого отказа описано безопасное действие (`safe_action`: `NO_TRADE`/`WAIT`/`HOLD`; потеря связи не означает автоматического закрытия позиций).
 - `RISK-13` `[x]` Горизонт позиции — 4 ч (`horizon_minutes`, максимум 240; миграция `007_decision_engine.sql`).
 
@@ -307,11 +307,13 @@ flowchart TD
 **Статус:** выполнено 2027-01-01, тесты в `tests/test_lab.py` и `tests/test_experiments.py`.
 
 ### Этап 4. Риск и paper trading
-- [~] Decision Engine (`DEC-01…05`), лимиты `RISK-01…13` со значениями раздела 6.8, горизонт 4 ч (готово: Decision Engine, лимиты 01–10, 12, 13 и `order_intents`; остались 4.3 kill switch и уведомления)
-- [~] Симулятор с `intent_id`, спредом, задержкой, частичным исполнением (`EXEC-01…03`); testnet-ордера через те же `order_intents` (готово: `order_intents`/`executions`, `intent_id`, повторная risk-проверка; осталось: подтверждение paper-симуляции и задержка/частичное исполнение в paper)
-- [ ] Kill switch, Telegram-уведомления
+- [x] Decision Engine (`DEC-01…05`), лимиты `RISK-01…13` со значениями раздела 6.8, горизонт 4 ч
+- [~] Симулятор с `intent_id`, спредом, задержкой, частичным исполнением (`EXEC-01…03`); testnet-ордера через те же `order_intents` (готово: `order_intents`/`executions`, `intent_id`, повторная risk-проверка, testnet через `order_intents`; спред/задержка/частичное исполнение — в бэктесте; осталось: подтверждение paper-симуляции)
+- [x] Kill switch, Telegram-уведомления (`kill_switch` + `audit_log`, уведомления опционально через `notifications.telegram`, токен из `TELEGRAM_BOT_TOKEN`, по умолчанию выключены)
 
 **Приёмка:** тесты на нарушение каждого лимита, повтор события, отказ Risk Engine и устаревшие данные.
+
+**Статус:** задачи 4.1–4.3 выполнены 2027-01-01 (`tests/test_risk.py`, `tests/test_decision.py`, `tests/test_intents.py`, `tests/test_kill_switch.py`); `EXEC-02/03` остаются частичными.
 
 ### Этап 5. Агенты и память
 - [ ] `LLMClient` (бэкенд Mozg CLI, резерв GigaChat), 6 агентов, независимый первый раунд, контракт раздела 7, лимит расходов

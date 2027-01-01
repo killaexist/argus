@@ -13,6 +13,7 @@ from .intents import (
     risk_to_dict,
     signal_intent_id,
 )
+from .kill_switch import entry_block_reason
 from .policy import FROZEN_MESSAGE, is_tradable, require_tradable
 from .risk import AccountState, RiskLimits
 
@@ -156,6 +157,14 @@ def execute_signals(
         base["intent_id"] = intent_id
 
         if storage is not None:
+            blocked = entry_block_reason(storage)
+
+            if blocked:
+                base["status"] = "rejected"
+                base["error"] = blocked
+                results.append(base)
+                continue
+
             existing = storage.load_order_intent(intent_id)
 
             if existing is not None and existing["status"] in (

@@ -241,6 +241,8 @@ BYBIT_API_SECRET=ваш_secret
 - `argus/champion.py` — предложения challenger (`challenger_proposals`) и смена чемпиона (`strategy_state`) только при улучшении метрики и подтверждении владельца `CONFIRM`.
 - `argus/decision.py` — объяснимое решение (`BUY/SELL/HOLD/REDUCE/EXIT/WAIT/NO_TRADE`), EV/нижняя оценка EV, проверка свежести данных (10 с) и риск-лимитов, отчёт «за/против» и сохранение в `trade_decisions`/`risk_checks`.
 - `argus/intents.py` — `order_intents` с уникальным `intent_id` и `executions`: повторная обработка сигнала не создаёт дубликат; paper и testnet перепроверяют риск перед исполнением (`risk_checks`, стадия `preexecute`).
+- `argus/kill_switch.py` — ручной и автоматический kill switch (убытки, потеря связи, расхождение позиций, повреждение данных); новые входы блокируются, аудит пишется в `audit_log`. CLI: `python3 -m argus.maintenance kill-switch [--action status|enable|disable] [--reason manual] [--actor owner] [--confirm CONFIRM]`.
+- Уведомления: опциональный блок `notifications.telegram` (`enabled`, `chat_id`, `token_env` по умолчанию `TELEGRAM_BOT_TOKEN`); токен берётся из окружения и не пишется в логи/аудит. По умолчанию уведомления выключены.
 
 ### Состояние в панели
 - Раздел «Состояние коллекторов и качество данных» показывает health-check (БД, диск, бэкапы), свежесть свечей, сделок, стакана, тикеров, новостей и FRED, профили источников, пропуски и выбросы.

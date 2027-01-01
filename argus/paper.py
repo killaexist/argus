@@ -11,6 +11,7 @@ from .intents import (
     register_order_intent,
     risk_to_dict,
 )
+from .kill_switch import entry_block_reason
 from .performance import (
     calibration,
     monthly_breakdown,
@@ -111,6 +112,10 @@ class PaperEngine:
             return None
 
         category = signal["category"]
+
+        if entry_block_reason(self.storage):
+            return None
+
         intent, created = register_order_intent(
             self.storage, signal, "paper", now_ms
         )

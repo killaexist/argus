@@ -22,12 +22,16 @@ from .experiments import (
 )
 from .external import ExternalCollector
 from .indicators import build_features
+from .kill_switch import evaluate_triggers
+from .kill_switch import get_state as get_kill_switch_state
 from .logs import configure_logging, log_event
+from .notifications import notify
 from .paper import PaperEngine, write_monthly_reports
 from .quality import build_quality_report
 from .regime import classify_regime
 from .reports import export_report
 from .retention import purge_old_stream_data
+from .risk import RiskLimits
 from .storage import SQLiteRepository
 
 
@@ -443,6 +447,32 @@ def main() -> int:
         account = (
             paper_engine.account_state(now_ms) if paper_engine else None
         )
+
+        try:
+            before_kill = get_kill_switch_state(storage)
+            kill_state = evaluate_triggers(
+                storage,
+                account=account,
+                limits=RiskLimits.from_config(config.get("risk", {})),
+                now_ms=now_ms,
+            )
+            if kill_state.active and not before_kill.active:
+                notify(
+                    storage,
+                    config,
+                    "kill_switch",
+                    f"{kill_state.reason}: {kill_state.triggered_by}",
+                    now_ms=now_ms,
+                )
+        except Exception as error:
+            errors.append({
+                "category": "kill_switch",
+                "symbol": "trigger",
+                "error": str(error),
+            })
+            print(
+                f"[ERROR] kill_switch: {error}", file=sys.stderr
+            )
 
         agents = None
         agents_config = config.get("agents", {})
