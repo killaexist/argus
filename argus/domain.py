@@ -7,6 +7,17 @@ from decimal import Decimal
 MARKET_CATEGORIES = ("spot", "linear")
 
 
+def _validate_times(item) -> None:
+    for name in (
+        "occurred_at_ms",
+        "published_at_ms",
+        "received_at_ms",
+        "available_at_ms",
+    ):
+        if getattr(item, name) < 0:
+            raise ValueError(f"Некорректная метка времени: {name}")
+
+
 @dataclass(frozen=True, slots=True)
 class Candle:
     symbol: str
@@ -19,6 +30,22 @@ class Candle:
     volume: Decimal
     turnover: Decimal
     category: str = "spot"
+    occurred_at_ms: int = -1
+    published_at_ms: int = -1
+    received_at_ms: int = -1
+    available_at_ms: int = -1
+
+    def __post_init__(self) -> None:
+        published = self.timestamp_ms + self.interval * 60_000
+
+        for name, fallback in (
+            ("occurred_at_ms", self.timestamp_ms),
+            ("published_at_ms", published),
+            ("received_at_ms", published),
+            ("available_at_ms", published),
+        ):
+            if getattr(self, name) < 0:
+                object.__setattr__(self, name, fallback)
 
     def validate(self) -> None:
         if not self.symbol or self.interval <= 0:
@@ -45,12 +72,35 @@ class Candle:
             if not value.is_finite() or value < 0:
                 raise ValueError("Некорректный торговый объём")
 
+        for stamp in (
+            self.occurred_at_ms,
+            self.published_at_ms,
+            self.received_at_ms,
+            self.available_at_ms,
+        ):
+            if stamp < 0:
+                raise ValueError("Некорректная метка времени свечи")
+
 
 @dataclass(frozen=True, slots=True)
 class FundingRate:
     symbol: str
     timestamp_ms: int
     rate: Decimal
+    occurred_at_ms: int = -1
+    published_at_ms: int = -1
+    received_at_ms: int = -1
+    available_at_ms: int = -1
+
+    def __post_init__(self) -> None:
+        for name in (
+            "occurred_at_ms",
+            "published_at_ms",
+            "received_at_ms",
+            "available_at_ms",
+        ):
+            if getattr(self, name) < 0:
+                object.__setattr__(self, name, self.timestamp_ms)
 
     def validate(self) -> None:
         if not self.symbol or self.timestamp_ms < 0:
@@ -59,6 +109,8 @@ class FundingRate:
         if not self.rate.is_finite() or abs(self.rate) >= 1:
             raise ValueError("Некорректная ставка funding")
 
+        _validate_times(self)
+
 
 @dataclass(frozen=True, slots=True)
 class OpenInterest:
@@ -66,6 +118,20 @@ class OpenInterest:
     interval: str
     timestamp_ms: int
     value: Decimal
+    occurred_at_ms: int = -1
+    published_at_ms: int = -1
+    received_at_ms: int = -1
+    available_at_ms: int = -1
+
+    def __post_init__(self) -> None:
+        for name in (
+            "occurred_at_ms",
+            "published_at_ms",
+            "received_at_ms",
+            "available_at_ms",
+        ):
+            if getattr(self, name) < 0:
+                object.__setattr__(self, name, self.timestamp_ms)
 
     def validate(self) -> None:
         if not self.symbol or not self.interval or self.timestamp_ms < 0:
@@ -73,6 +139,8 @@ class OpenInterest:
 
         if not self.value.is_finite() or self.value < 0:
             raise ValueError("Некорректный открытый интерес")
+
+        _validate_times(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +151,18 @@ class NewsItem:
     summary: str
     published_at_ms: int
     fetched_at_ms: int
+    occurred_at_ms: int = -1
+    received_at_ms: int = -1
+    available_at_ms: int = -1
+
+    def __post_init__(self) -> None:
+        for name, fallback in (
+            ("occurred_at_ms", self.published_at_ms),
+            ("received_at_ms", self.fetched_at_ms),
+            ("available_at_ms", self.fetched_at_ms),
+        ):
+            if getattr(self, name) < 0:
+                object.__setattr__(self, name, fallback)
 
     def validate(self) -> None:
         if not self.source or not self.title:
@@ -90,6 +170,8 @@ class NewsItem:
 
         if self.published_at_ms < 0 or self.fetched_at_ms < 0:
             raise ValueError("Некорректное время новости")
+
+        _validate_times(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +181,20 @@ class CurrencyRate:
     rate: Decimal
     source: str
     timestamp_ms: int
+    occurred_at_ms: int = -1
+    published_at_ms: int = -1
+    received_at_ms: int = -1
+    available_at_ms: int = -1
+
+    def __post_init__(self) -> None:
+        for name in (
+            "occurred_at_ms",
+            "published_at_ms",
+            "received_at_ms",
+            "available_at_ms",
+        ):
+            if getattr(self, name) < 0:
+                object.__setattr__(self, name, self.timestamp_ms)
 
     def validate(self) -> None:
         if not self.base or not self.quote or not self.source:
@@ -110,6 +206,8 @@ class CurrencyRate:
         if self.timestamp_ms < 0:
             raise ValueError("Некорректное время курса")
 
+        _validate_times(self)
+
 
 @dataclass(frozen=True, slots=True)
 class MarketIndex:
@@ -120,6 +218,20 @@ class MarketIndex:
     source: str
     as_of: str
     timestamp_ms: int
+    occurred_at_ms: int = -1
+    published_at_ms: int = -1
+    received_at_ms: int = -1
+    available_at_ms: int = -1
+
+    def __post_init__(self) -> None:
+        for name in (
+            "occurred_at_ms",
+            "published_at_ms",
+            "received_at_ms",
+            "available_at_ms",
+        ):
+            if getattr(self, name) < 0:
+                object.__setattr__(self, name, self.timestamp_ms)
 
     def validate(self) -> None:
         if not self.symbol or not self.source:
@@ -130,3 +242,5 @@ class MarketIndex:
 
         if self.timestamp_ms < 0:
             raise ValueError("Некорректное время индекса")
+
+        _validate_times(self)

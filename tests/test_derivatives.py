@@ -226,5 +226,48 @@ class TestStorage(unittest.TestCase):
                 storage.close()
 
 
+class TestCollectorTimestamps(unittest.TestCase):
+
+    def test_candle_publish_and_receive_times(self):
+        candles = BybitCollector.parse_rows(
+            rows=[
+                ["300000", "1", "2", "0.5", "1.5", "10", "15"],
+                ["600000", "2", "3", "1", "2", "1", "2"],
+            ],
+            symbol="BTCUSDT",
+            interval=5,
+            server_time=900_000,
+        )
+
+        self.assertEqual(len(candles), 2)
+        first, second = candles
+        self.assertEqual(first.occurred_at_ms, 300_000)
+        self.assertEqual(first.published_at_ms, 600_000)
+        self.assertEqual(first.received_at_ms, 900_000)
+        self.assertEqual(first.available_at_ms, 600_000)
+        self.assertEqual(second.published_at_ms, 900_000)
+
+    def test_funding_and_oi_receive_time(self):
+        funding = BybitCollector.parse_funding(
+            [{"symbol": "BTCUSDT", "fundingRate": "0.0001",
+              "fundingRateTimestamp": "1000"}],
+            "BTCUSDT",
+            received_at_ms=5000,
+        )[0]
+        oi = BybitCollector.parse_open_interest(
+            [{"timestamp": "2000", "openInterest": "7"}],
+            "BTCUSDT",
+            "5min",
+            received_at_ms=6000,
+        )[0]
+
+        self.assertEqual(funding.published_at_ms, 1000)
+        self.assertEqual(funding.received_at_ms, 5000)
+        self.assertEqual(funding.available_at_ms, 1000)
+        self.assertEqual(oi.occurred_at_ms, 2000)
+        self.assertEqual(oi.received_at_ms, 6000)
+        self.assertEqual(oi.available_at_ms, 2000)
+
+
 if __name__ == "__main__":
     unittest.main()

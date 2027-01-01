@@ -161,14 +161,18 @@ class ExternalCollector:
         quotes: list[str],
     ) -> list[CurrencyRate]:
         payload = fetch_json(f"{EXCHANGE_RATE_URL}/{base}")
+        received_at_ms = int(time.time() * 1000)
 
-        return self.parse_currencies(payload, base, quotes)
+        return self.parse_currencies(
+            payload, base, quotes, received_at_ms=received_at_ms
+        )
 
     @staticmethod
     def parse_currencies(
         payload: dict,
         base: str,
         quotes: list[str],
+        received_at_ms: int | None = None,
     ) -> list[CurrencyRate]:
 
         if payload.get("result") != "success":
@@ -198,6 +202,9 @@ class ExternalCollector:
                 rate=Decimal(str(rates[quote])),
                 source="open.er-api.com",
                 timestamp_ms=timestamp,
+                received_at_ms=(
+                    timestamp if received_at_ms is None else received_at_ms
+                ),
             )
 
             item.validate()
@@ -267,6 +274,7 @@ class ExternalCollector:
             source="cnbc",
             as_of=as_of,
             timestamp_ms=timestamp_ms,
+            received_at_ms=fetched_at_ms,
         )
 
         item.validate()

@@ -8,6 +8,14 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 
+from argus.domain import (
+    Candle,
+    CurrencyRate,
+    FundingRate,
+    MarketIndex,
+    NewsItem,
+    OpenInterest,
+)
 from argus.migrations import MIGRATIONS_DIR, apply_migrations
 from argus.storage import SQLiteRepository
 
@@ -99,11 +107,22 @@ class TestMigrations(unittest.TestCase):
 
             try:
                 self.assertEqual(
-                    applied_versions(storage.connection), ["001_initial"]
+                    applied_versions(storage.connection),
+                    ["001_initial", "002_record_timestamps"],
                 )
                 loaded = storage.load("BTCUSDT", 5, 10)
                 self.assertEqual(len(loaded), 1)
                 self.assertEqual(loaded[0].close, Decimal("1.5"))
+                self.assertEqual(loaded[0].occurred_at_ms, 0)
+                self.assertEqual(
+                    loaded[0].published_at_ms, 5 * 60_000
+                )
+                self.assertEqual(
+                    loaded[0].received_at_ms, 5 * 60_000
+                )
+                self.assertEqual(
+                    loaded[0].available_at_ms, 5 * 60_000
+                )
             finally:
                 storage.close()
 
@@ -187,6 +206,109 @@ class TestMigrations(unittest.TestCase):
                 )
             finally:
                 storage.close()
+
+
+class TestRecordTimestamps(unittest.TestCase):
+
+    def test_all_records_roundtrip_four_timestamps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            storage = SQLiteRepository(str(Path(directory) / "db.sqlite3"))
+
+            try:
+                candle = Candle(
+                    "BTCUSDT", 5, 10_000, Decimal("1"), Decimal("2"),
+                    Decimal("0.5"), Decimal("1.5"), Decimal("10"),
+                    Decimal("15"),
+                    occurred_at_ms=10_000,
+                    published_at_ms=310_000,
+                    received_at_ms=320_000,
+                    available_at_ms=310_000,
+                )
+                funding = FundingRate(
+                    "BTCUSDT", 20_000, Decimal("0.0001"), 20_000,
+                    20_000, 30_000, 20_000,
+                )
+                oi = OpenInterest(
+                    "BTCUSDT", "5min", 40_000, Decimal("5"),
+                    40_000, 40_000, 45_000, 40_000,
+                )
+                news = NewsItem(
+                    "test", "Title", "https://example.com", "Summary",
+                    50_000, 60_000, 50_000, 60_000, 60_000,
+                )
+                rate = CurrencyRate(
+                    "USD", "EUR", Decimal("1.1"), "test", 70_000,
+                    70_000, 70_000, 80_000, 70_000,
+                )
+                index = MarketIndex(
+                    "TEST", "Index", Decimal("100"), 1.0, "test",
+                    "2024-01-01", 90_000, 90_000, 90_000, 95_000, 90_000,
+                )
+
+                storage.save([candle])
+                storage.save_funding([funding])
+                storage.save_open_interest([oi])
+                storage.save_news([news])
+                storage.save_currency_rates([rate])
+                storage.save_market_indices([index])
+
+                self.assertEqual(storage.load("BTCUSDT", 5, 10), [candle])
+                self.assertEqual(
+                    storage.load_funding("BTCUSDT", 10), [funding]
+                )
+                self.assertEqual(
+                    storage.load_open_interest("BTCUSDT", "5min", 10), [oi]
+                )
+                self.assertEqual(storage.load_news(10), [news])
+                self.assertEqual(
+                    storage.load_currency_rates("USD"), [rate]
+                )
+                self.assertEqual(storage.load_market_indices(), [index])
+            finally:
+                storage.close()
+
+    def test_002_migration_fills_existing_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "db.sqlite3"
+            migrations = Path(directory) / "migrations"
+            migrations.mkdir()
+            shutil.copy(
+                MIGRATIONS_DIR / "001_initial.sql",
+                migrations / "001_initial.sql",
+            )
+            connection = sqlite3.connect(path)
+            connection.executescript(
+                (migrations / "001_initial.sql").read_text(encoding="utf-8")
+            )
+            connection.execute(
+                "INSERT INTO candles (category, symbol, interval, "
+                "timestamp_ms, open, high, low, close, volume, turnover) "
+                "VALUES ('spot', 'BTCUSDT', 5, 10000, '1', '2', '0.5', "
+                "'1.5', '10', '15')"
+            )
+            connection.execute(
+                "INSERT INTO news (source, title, link, summary, "
+                "published_at_ms, fetched_at_ms) "
+                "VALUES ('test', 'T', 'l', 's', 1000, 2000)"
+            )
+            connection.commit()
+            connection.close()
+
+            migrated = SQLiteRepository(str(path))
+
+            try:
+                candle = migrated.load("BTCUSDT", 5, 10)[0]
+                news = migrated.load_news(10)[0]
+
+                self.assertEqual(candle.occurred_at_ms, 10_000)
+                self.assertEqual(candle.published_at_ms, 310_000)
+                self.assertEqual(candle.received_at_ms, 310_000)
+                self.assertEqual(candle.available_at_ms, 310_000)
+                self.assertEqual(news.occurred_at_ms, 1_000)
+                self.assertEqual(news.received_at_ms, 2_000)
+                self.assertEqual(news.available_at_ms, 2_000)
+            finally:
+                migrated.close()
 
 
 if __name__ == "__main__":

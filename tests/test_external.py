@@ -204,5 +204,57 @@ class TestReports(unittest.TestCase):
         self.assertIn("## Фондовые индексы", markdown)
 
 
+class TestRecordTimestamps(unittest.TestCase):
+
+    def test_news_has_four_utc_timestamps(self):
+        xml = (
+            "<rss><channel><item>"
+            "<title>News</title><link>https://example.com/1</link>"
+            "<pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate>"
+            "</item></channel></rss>"
+        )
+        item = ExternalCollector.parse_rss(
+            xml, "test", 10, fetched_at_ms=1_000_000
+        )[0]
+
+        self.assertEqual(item.published_at_ms, 1704067200000)
+        self.assertEqual(item.occurred_at_ms, 1704067200000)
+        self.assertEqual(item.received_at_ms, 1_000_000)
+        self.assertEqual(item.available_at_ms, 1_000_000)
+        item.validate()
+
+    def test_currency_received_time_used(self):
+        items = ExternalCollector.parse_currencies(
+            {
+                "result": "success",
+                "time_last_update_unix": 100,
+                "rates": {"EUR": 1.1},
+            },
+            "USD",
+            ["EUR"],
+            received_at_ms=500,
+        )
+
+        self.assertEqual(items[0].occurred_at_ms, 100_000)
+        self.assertEqual(items[0].published_at_ms, 100_000)
+        self.assertEqual(items[0].received_at_ms, 500)
+        self.assertEqual(items[0].available_at_ms, 100_000)
+
+    def test_index_received_from_fetch(self):
+        item = ExternalCollector.parse_cnbc(
+            {"FormattedQuoteResult": {"FormattedQuote": [{
+                "last": "100", "change_pct": "1%",
+                "last_time": "2024-01-01", "name": "Index",
+            }]}},
+            "TEST",
+            fetched_at_ms=900,
+        )
+
+        self.assertEqual(item.occurred_at_ms, 1704067200000)
+        self.assertEqual(item.published_at_ms, 1704067200000)
+        self.assertEqual(item.received_at_ms, 900)
+        self.assertEqual(item.available_at_ms, 1704067200000)
+
+
 if __name__ == "__main__":
     unittest.main()

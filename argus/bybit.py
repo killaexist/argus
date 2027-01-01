@@ -128,7 +128,11 @@ class BybitCollector:
             "limit": limit,
         })
 
-        return self.parse_funding(payload["result"]["list"], symbol)
+        return self.parse_funding(
+            payload["result"]["list"],
+            symbol,
+            received_at_ms=int(payload.get("time") or 0) or None,
+        )
 
     def fetch_open_interest(
         self,
@@ -155,6 +159,7 @@ class BybitCollector:
             payload["result"]["list"],
             symbol,
             interval_time,
+            received_at_ms=int(payload.get("time") or 0) or None,
         )
 
     @classmethod
@@ -200,6 +205,7 @@ class BybitCollector:
                 volume=Decimal(row[5]),
                 turnover=Decimal(row[6]),
                 category=category,
+                received_at_ms=server_time,
             )
 
             candle.validate()
@@ -217,7 +223,11 @@ class BybitCollector:
         ]
 
     @staticmethod
-    def parse_funding(rows: list, symbol: str) -> list[FundingRate]:
+    def parse_funding(
+        rows: list,
+        symbol: str,
+        received_at_ms: int | None = None,
+    ) -> list[FundingRate]:
 
         items = {}
 
@@ -225,10 +235,14 @@ class BybitCollector:
             if row.get("symbol") != symbol:
                 raise RuntimeError("Несовпадение инструмента")
 
+            timestamp = int(row["fundingRateTimestamp"])
             item = FundingRate(
                 symbol=symbol,
-                timestamp_ms=int(row["fundingRateTimestamp"]),
+                timestamp_ms=timestamp,
                 rate=Decimal(row["fundingRate"]),
+                received_at_ms=(
+                    timestamp if received_at_ms is None else received_at_ms
+                ),
             )
 
             item.validate()
@@ -241,16 +255,21 @@ class BybitCollector:
         rows: list,
         symbol: str,
         interval_time: str,
+        received_at_ms: int | None = None,
     ) -> list[OpenInterest]:
 
         items = {}
 
         for row in rows:
+            timestamp = int(row["timestamp"])
             item = OpenInterest(
                 symbol=symbol,
                 interval=interval_time,
-                timestamp_ms=int(row["timestamp"]),
+                timestamp_ms=timestamp,
                 value=Decimal(row["openInterest"]),
+                received_at_ms=(
+                    timestamp if received_at_ms is None else received_at_ms
+                ),
             )
 
             item.validate()
