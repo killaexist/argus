@@ -67,7 +67,9 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - `domain.py` — dataclass-модели и их валидация
 - `storage.py` — SQLite-репозиторий; схема в версионированных миграциях `migrations/` (`migrations.py`)
 - `logs.py`, `backup.py`, `retention.py`, `archive.py`, `health.py`, `maintenance.py` — JSONL-логи с маскировкой, бэкап/восстановление, срок хранения потока, Parquet-архив, health-check и CLI обслуживания
-- `analytics.py`, `indicators.py` — метрики, RSI, ATR, EMA, тренд по таймфреймам
+- `analytics.py` — базовые метрики и анализ деривативов
+- `indicators.py` — RSI, ATR, EMA, SMA, MACD, VWAP, Bollinger, ADX, волатильность
+- `microstructure.py`, `regime.py`, `models.py` — спред/дисбаланс/CVD/проскальзывание, режим рынка, правила и логистическая регрессия
 - `risk.py` — детерминированный Risk Engine, `HARD_CAPS`, размер позиции
 - `agents.py` — конвейер Mozg CLI (сейчас 3 роли, цель — 6 через `LLMClient`)
 - `isolation.py` — окружение агентов по белому списку и очистка секретов для дочерних процессов
