@@ -2,11 +2,19 @@
 
 import hashlib
 import json
+import time
 
 from decimal import ROUND_DOWN, Decimal
 
 from .bybit_auth import BybitTestnetClient
+from .intents import (
+    recheck_signal_risk,
+    register_order_intent,
+    risk_to_dict,
+    signal_intent_id,
+)
 from .policy import FROZEN_MESSAGE, is_tradable, require_tradable
+from .risk import AccountState, RiskLimits
 
 
 def quantize_step(value: Decimal, step: Decimal) -> Decimal:
@@ -122,6 +130,7 @@ def execute_signals(
     config: dict,
     confirm=input,
     client: BybitTestnetClient | None = None,
+    storage=None,
 ) -> list[dict]:
 
     if config.get("testnet_execution") is not True:
@@ -143,12 +152,45 @@ def execute_signals(
             "category": signal.get("category"),
             "side": signal.get("side"),
         }
+        intent_id = signal_intent_id(signal)
+        base["intent_id"] = intent_id
+
+        if storage is not None:
+            existing = storage.load_order_intent(intent_id)
+
+            if existing is not None and existing["status"] in (
+                "submitted", "filled", "closed",
+            ):
+                base["status"] = "duplicate"
+                base["error"] = "Повтор intent_id"
+                results.append(base)
+                continue
 
         if not is_tradable(
             base["symbol"], base["category"], base["side"]
         ):
             base["status"] = "rejected"
             base["error"] = FROZEN_MESSAGE
+            results.append(base)
+            continue
+
+        try:
+            checked = recheck_signal_risk(
+                signal,
+                AccountState(Decimal(
+                    str(config.get("paper_equity", 1000))
+                )),
+                RiskLimits.from_config(config.get("risk", {})),
+            )
+        except Exception as error:
+            base["status"] = "rejected"
+            base["error"] = f"Ошибка риск-движка: {error}"
+            results.append(base)
+            continue
+
+        if not checked.approved:
+            base["status"] = "rejected"
+            base["error"] = "; ".join(checked.reasons)
             results.append(base)
             continue
 
@@ -177,6 +219,25 @@ def execute_signals(
                 results.append(base)
                 continue
 
+            now_ms = int(time.time() * 1000)
+
+            if storage is not None:
+                intent, created = register_order_intent(
+                    storage, signal, "testnet", now_ms,
+                    intent_id=intent_id,
+                )
+
+                if not created:
+                    base["status"] = "duplicate"
+                    base["error"] = "Повтор intent_id"
+                    results.append(base)
+                    continue
+
+                storage.save_risk_check(
+                    intent_id, now_ms, risk_to_dict(checked),
+                    stage="preexecute",
+                )
+
             if order["category"] == "linear":
                 client.set_leverage(order["symbol"], 1)
 
@@ -188,9 +249,43 @@ def execute_signals(
             )
             base["response"] = response
 
+            if storage is not None:
+                storage.update_order_intent(
+                    intent_id,
+                    updated_at_ms=now_ms,
+                    status="submitted",
+                    order_link_id=order["orderLinkId"],
+                )
+                storage.save_execution({
+                    "execution_id": f"testnet:{intent_id}",
+                    "intent_id": intent_id,
+                    "executed_at_ms": now_ms,
+                    "price": order["price"],
+                    "quantity": order["qty"],
+                    "fee": "0",
+                    "status": "submitted",
+                    "details": {
+                        "orderId": response.get("orderId"),
+                        "orderLinkId": order["orderLinkId"],
+                    },
+                })
+
         except Exception as error:
             base["status"] = "error"
             base["error"] = str(error)
+
+            if storage is not None:
+                if storage.load_order_intent(intent_id) is None:
+                    register_order_intent(
+                        storage, signal, "testnet",
+                        int(time.time() * 1000), intent_id=intent_id,
+                    )
+                storage.update_order_intent(
+                    intent_id,
+                    updated_at_ms=int(time.time() * 1000),
+                    status="error",
+                    error=str(error),
+                )
 
         results.append(base)
 

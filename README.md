@@ -240,6 +240,7 @@ BYBIT_API_SECRET=ваш_secret
 - `argus/experiments.py` — регистрация всех запусков бэктеста в таблице `experiments` (включая неудачные) с версиями кода, данных и конфига; `multiple_testing_correction` считает поправку Bonferroni.
 - `argus/champion.py` — предложения challenger (`challenger_proposals`) и смена чемпиона (`strategy_state`) только при улучшении метрики и подтверждении владельца `CONFIRM`.
 - `argus/decision.py` — объяснимое решение (`BUY/SELL/HOLD/REDUCE/EXIT/WAIT/NO_TRADE`), EV/нижняя оценка EV, проверка свежести данных (10 с) и риск-лимитов, отчёт «за/против» и сохранение в `trade_decisions`/`risk_checks`.
+- `argus/intents.py` — `order_intents` с уникальным `intent_id` и `executions`: повторная обработка сигнала не создаёт дубликат; paper и testnet перепроверяют риск перед исполнением (`risk_checks`, стадия `preexecute`).
 
 ### Состояние в панели
 - Раздел «Состояние коллекторов и качество данных» показывает health-check (БД, диск, бэкапы), свежесть свечей, сделок, стакана, тикеров, новостей и FRED, профили источников, пропуски и выбросы.

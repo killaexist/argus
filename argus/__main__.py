@@ -580,6 +580,7 @@ def main() -> int:
                 testnet_executions = execute_signals(
                     (agents or {}).get("signals", []),
                     config,
+                    storage=storage,
                 )
             except Exception as error:
                 errors.append({

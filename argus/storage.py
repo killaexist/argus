@@ -1321,3 +1321,160 @@ class SQLiteRepository:
             for row in reversed(rows)
         ]
         return records
+
+
+    def save_order_intent(self, record: dict) -> None:
+        with self.connection:
+            self.connection.execute("""
+                INSERT INTO order_intents (
+                    intent_id, created_at_ms, updated_at_ms, mode,
+                    symbol, category, side, entry, stop, target,
+                    quantity, horizon_minutes, confidence, status,
+                    position_id, order_link_id, error
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (intent_id) DO NOTHING
+            """, (
+                record["intent_id"],
+                int(record["created_at_ms"]),
+                int(record["updated_at_ms"]),
+                record["mode"],
+                record["symbol"],
+                record["category"],
+                record["side"],
+                record["entry"],
+                record["stop"],
+                record["target"],
+                record["quantity"],
+                int(record["horizon_minutes"]),
+                record["confidence"],
+                record.get("status", "pending"),
+                record.get("position_id"),
+                record.get("order_link_id", ""),
+                record.get("error", ""),
+            ))
+
+    def _intent_row(self, row) -> dict:
+        return {
+            "intent_id": row[0],
+            "created_at_ms": row[1],
+            "updated_at_ms": row[2],
+            "mode": row[3],
+            "symbol": row[4],
+            "category": row[5],
+            "side": row[6],
+            "entry": row[7],
+            "stop": row[8],
+            "target": row[9],
+            "quantity": row[10],
+            "horizon_minutes": row[11],
+            "confidence": row[12],
+            "status": row[13],
+            "position_id": row[14],
+            "order_link_id": row[15],
+            "error": row[16],
+        }
+
+    def load_order_intent(self, intent_id: str) -> dict | None:
+        row = self.connection.execute("""
+            SELECT
+                intent_id, created_at_ms, updated_at_ms, mode,
+                symbol, category, side, entry, stop, target,
+                quantity, horizon_minutes, confidence, status,
+                position_id, order_link_id, error
+            FROM order_intents
+            WHERE intent_id = ?
+        """, (intent_id,)).fetchone()
+        return None if row is None else self._intent_row(row)
+
+    def list_order_intents(self, limit: int = 100) -> list[dict]:
+        rows = self.connection.execute("""
+            SELECT
+                intent_id, created_at_ms, updated_at_ms, mode,
+                symbol, category, side, entry, stop, target,
+                quantity, horizon_minutes, confidence, status,
+                position_id, order_link_id, error
+            FROM order_intents
+            ORDER BY created_at_ms DESC, intent_id DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+        return [self._intent_row(row) for row in reversed(rows)]
+
+    def update_order_intent(self, intent_id: str, **fields) -> None:
+        allowed = {
+            "updated_at_ms", "status", "position_id",
+            "order_link_id", "error",
+        }
+
+        if set(fields) - allowed:
+            raise ValueError("Недопустимые поля order_intents")
+
+        if not fields:
+            return
+
+        assignments = ", ".join(f"{key} = ?" for key in fields)
+        values = list(fields.values()) + [intent_id]
+
+        with self.connection:
+            self.connection.execute(
+                f"UPDATE order_intents SET {assignments} "
+                "WHERE intent_id = ?",
+                values,
+            )
+
+    def save_execution(self, record: dict) -> None:
+        with self.connection:
+            self.connection.execute("""
+                INSERT INTO executions (
+                    execution_id, intent_id, executed_at_ms,
+                    price, quantity, fee, status, details
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (execution_id) DO NOTHING
+            """, (
+                record["execution_id"],
+                record["intent_id"],
+                int(record["executed_at_ms"]),
+                str(record["price"]),
+                str(record["quantity"]),
+                str(record.get("fee", "0")),
+                record.get("status", "submitted"),
+                json.dumps(
+                    record.get("details", {}),
+                    ensure_ascii=False, sort_keys=True, default=str,
+                ),
+            ))
+
+    def load_executions(
+        self, intent_id: str | None = None, limit: int = 100
+    ) -> list[dict]:
+        if intent_id is None:
+            rows = self.connection.execute("""
+                SELECT execution_id, intent_id, executed_at_ms,
+                       price, quantity, fee, status, details
+                FROM executions
+                ORDER BY executed_at_ms DESC, id DESC
+                LIMIT ?
+            """, (limit,)).fetchall()
+        else:
+            rows = self.connection.execute("""
+                SELECT execution_id, intent_id, executed_at_ms,
+                       price, quantity, fee, status, details
+                FROM executions
+                WHERE intent_id = ?
+                ORDER BY executed_at_ms DESC, id DESC
+                LIMIT ?
+            """, (intent_id, limit)).fetchall()
+        return [
+            {
+                "execution_id": row[0],
+                "intent_id": row[1],
+                "executed_at_ms": row[2],
+                "price": row[3],
+                "quantity": row[4],
+                "fee": row[5],
+                "status": row[6],
+                "details": json.loads(row[7]),
+            }
+            for row in reversed(rows)
+        ]

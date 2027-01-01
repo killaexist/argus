@@ -6,6 +6,11 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
+from .intents import (
+    recheck_signal_risk,
+    register_order_intent,
+    risk_to_dict,
+)
 from .performance import (
     calibration,
     monthly_breakdown,
@@ -105,12 +110,53 @@ class PaperEngine:
         if active:
             return None
 
-        quantity = Decimal(str(signal.get("risk", {}).get("quantity", 0)))
+        category = signal["category"]
+        intent, created = register_order_intent(
+            self.storage, signal, "paper", now_ms
+        )
 
-        if quantity <= 0:
+        if not created:
             return None
 
-        category = signal["category"]
+        try:
+            checked = recheck_signal_risk(
+                signal, self.account_state(now_ms), self.limits
+            )
+        except Exception as error:
+            self.storage.update_order_intent(
+                intent["intent_id"],
+                updated_at_ms=now_ms,
+                status="rejected",
+                error=f"Ошибка риск-движка: {error}",
+            )
+            return None
+
+        checked_dict = risk_to_dict(checked)
+        self.storage.save_risk_check(
+            intent["intent_id"], now_ms, checked_dict,
+            stage="preexecute",
+        )
+
+        if not checked.approved:
+            self.storage.update_order_intent(
+                intent["intent_id"],
+                updated_at_ms=now_ms,
+                status="rejected",
+                error="; ".join(checked.reasons),
+            )
+            return None
+
+        quantity = checked.quantity
+
+        if quantity <= 0:
+            self.storage.update_order_intent(
+                intent["intent_id"],
+                updated_at_ms=now_ms,
+                status="rejected",
+                error="Нулевой размер позиции",
+            )
+            return None
+
         fee_rate = (
             self.limits.spot_fee
             if category == "spot"
@@ -120,10 +166,10 @@ class PaperEngine:
             INSERT INTO paper_positions (
                 created_at_ms, symbol, category, side, confidence,
                 entry, stop, target, quantity,
-                horizon_days, horizon_minutes,
+                horizon_days, horizon_minutes, intent_id,
                 funding_rate, fee_rate, slippage, status
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
         """, (
             now_ms,
             signal["symbol"],
@@ -136,12 +182,20 @@ class PaperEngine:
             str(quantity),
             max(1, (int(signal["horizon_minutes"]) + 1439) // 1440),
             int(signal["horizon_minutes"]),
+            intent["intent_id"],
             str(signal.get("funding_rate", "0")),
             str(fee_rate),
             str(self.limits.slippage),
         ))
         self.connection.commit()
-        return cursor.lastrowid
+        position_id = cursor.lastrowid
+        self.storage.update_order_intent(
+            intent["intent_id"],
+            updated_at_ms=now_ms,
+            status="open",
+            position_id=position_id,
+        )
+        return position_id
 
     @staticmethod
     def _exit_level(position: dict, candle, interval_ms: int):
@@ -224,6 +278,14 @@ class PaperEngine:
         position.update(fields)
         self._update(position["id"], fields)
 
+        if position.get("intent_id"):
+            self.storage.update_order_intent(
+                position["intent_id"],
+                updated_at_ms=closed_ms,
+                status="closed",
+                position_id=position["id"],
+            )
+
     def _advance(self, position: dict, candles: list, now_ms: int) -> None:
         interval_ms = candles[0].interval * 60_000
         ttl_ms = int(self.paper_config.get("pending_ttl_hours", 48)) * 3_600_000
@@ -252,6 +314,14 @@ class PaperEngine:
                 position.update(fields)
                 self._update(position["id"], fields)
                 just_filled = True
+
+                if position.get("intent_id"):
+                    self.storage.update_order_intent(
+                        position["intent_id"],
+                        updated_at_ms=opened_ms,
+                        status="open",
+                        position_id=position["id"],
+                    )
 
             if position["status"] != "open":
                 continue
@@ -282,6 +352,14 @@ class PaperEngine:
             }
             position.update(fields)
             self._update(position["id"], fields)
+
+            if position.get("intent_id"):
+                self.storage.update_order_intent(
+                    position["intent_id"],
+                    updated_at_ms=now_ms,
+                    status="expired",
+                    position_id=position["id"],
+                )
 
     def update_positions(self, now_ms: int) -> None:
         interval = int(
