@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
+from .auth import AuthError, Authenticator
 from .assets import (
     account_overview,
     convert_options,
@@ -34,7 +35,10 @@ STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/login": ("login.html", "text/html; charset=utf-8"),
+    "/login.js": ("login.js", "text/javascript; charset=utf-8"),
 }
+PUBLIC_PATHS = {"/login", "/login.js", "/style.css", "/api/login"}
 MAX_BODY = 16_384
 
 
@@ -130,9 +134,11 @@ def create_server(
     client_factory=None,
     analysis_runner=None,
     public_origin: str | None = None,
+    authenticator: Authenticator | None = None,
 ) -> ThreadingHTTPServer:
 
     csrf_token = secrets.token_urlsafe(32)
+    auth = authenticator if authenticator and authenticator.enabled else None
     runner = analysis_runner or AnalysisRunner(config_path)
     execution_lock = threading.Lock()
     submitted_orders = set()
@@ -174,12 +180,28 @@ def create_server(
             query = {
                 key: values[-1] for key, values in parse_qs(raw_query).items()
             }
+            session = self._session()
+
+            if auth and session is None and path not in PUBLIC_PATHS:
+                if path.startswith("/api/"):
+                    self._unauthorized()
+                else:
+                    self._redirect("/login")
+                return
+
+            if path == "/login" and (auth is None or session is not None):
+                self._redirect("/")
+                return
 
             try:
                 if path == "/api/session":
                     settings = config()
                     self._send_json(HTTPStatus.OK, {
-                        "csrf_token": csrf_token,
+                        "csrf_token": (
+                            session["csrf_token"] if session else csrf_token
+                        ),
+                        "auth": auth is not None,
+                        "user": session["username"] if session else None,
                         "testnet_execution": settings.get(
                             "testnet_execution", False
                         ),
@@ -257,9 +279,23 @@ def create_server(
                 )
                 return
 
+            path = self.path.split("?", 1)[0]
+
+            if path == "/api/login":
+                self._login()
+                return
+
+            session = self._session()
+
+            if auth and session is None:
+                self._unauthorized()
+                return
+
+            expected_csrf = session["csrf_token"] if session else csrf_token
+
             if not hmac.compare_digest(
                 self.headers.get("X-CSRF-Token", "").encode(),
-                csrf_token.encode(),
+                expected_csrf.encode(),
             ):
                 self._reject(
                     "csrf",
@@ -267,33 +303,23 @@ def create_server(
                 )
                 return
 
-            content_type = self.headers.get("Content-Type", "").split(";")[0]
+            body = self._read_json()
 
-            if content_type != "application/json":
-                self._send_json(
-                    HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
-                    {"error": "expected application/json"},
-                )
+            if body is None:
                 return
 
             try:
-                length = int(self.headers.get("Content-Length", "0"))
+                if path == "/api/logout":
+                    headers = None
 
-                if not 0 <= length <= MAX_BODY:
-                    raise ValueError("invalid body size")
+                    if auth:
+                        auth.logout(self.headers.get("Cookie"))
+                        headers = {"Set-Cookie": auth.clear_cookie(self._secure())}
 
-                body = json.loads(self.rfile.read(length) or b"{}")
-
-                if not isinstance(body, dict):
-                    raise ValueError("expected JSON object")
-            except (ValueError, json.JSONDecodeError):
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
-                return
-
-            path = self.path.split("?", 1)[0]
-
-            try:
-                if path == "/api/analysis":
+                    self._send_json(
+                        HTTPStatus.OK, {"status": "logged out"}, headers
+                    )
+                elif path == "/api/analysis":
                     job = runner.start(
                         body.get("offline") is True,
                         body.get("no_agents") is True,
@@ -465,6 +491,102 @@ def create_server(
                 "exchangeStatus": result.get("exchangeStatus"),
             })
 
+        def _read_json(self) -> dict | None:
+            content_type = self.headers.get("Content-Type", "").split(";")[0]
+
+            if content_type != "application/json":
+                self._send_json(
+                    HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                    {"error": "expected application/json"},
+                )
+                return None
+
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+
+                if not 0 <= length <= MAX_BODY:
+                    raise ValueError("invalid body size")
+
+                body = json.loads(self.rfile.read(length) or b"{}")
+
+                if not isinstance(body, dict):
+                    raise ValueError("expected JSON object")
+            except (ValueError, json.JSONDecodeError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return None
+
+            return body
+
+        def _session(self) -> dict | None:
+            return auth.session(self.headers.get("Cookie")) if auth else None
+
+        def _client(self) -> str:
+            address = self.client_address[0]
+            forwarded = self.headers.get("X-Real-IP", "").strip()
+
+            if address in ("127.0.0.1", "::1") and forwarded:
+                return forwarded[:64]
+
+            return address
+
+        def _secure(self) -> bool:
+            return (
+                self.headers.get("Origin", "").startswith("https://")
+                or (
+                    self.client_address[0] in ("127.0.0.1", "::1")
+                    and self.headers.get("X-Forwarded-Proto") == "https"
+                )
+            )
+
+        def _login(self):
+            if auth is None:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "вход не настроен"})
+                return
+
+            body = self._read_json()
+
+            if body is None:
+                return
+
+            client = self._client()
+
+            try:
+                token, session = auth.login(
+                    body.get("username"), body.get("password"), client
+                )
+            except AuthError as error:
+                locked = error.retry_after > 0
+                sys.stderr.write(
+                    f"[argus.web] login {'locked' if locked else 'failed'}: "
+                    f"client={client!r}\n"
+                )
+                self._send_json(
+                    HTTPStatus.TOO_MANY_REQUESTS if locked
+                    else HTTPStatus.UNAUTHORIZED,
+                    {"error": str(error), "reason": "login"},
+                    {"Retry-After": str(error.retry_after)} if locked else None,
+                )
+                return
+
+            self._send_json(
+                HTTPStatus.OK,
+                {"user": session["username"]},
+                {"Set-Cookie": auth.cookie(token, self._secure())},
+            )
+
+        def _unauthorized(self):
+            self._send_json(HTTPStatus.UNAUTHORIZED, {
+                "error": "Требуется вход",
+                "reason": "auth",
+            })
+
+        def _redirect(self, location: str):
+            self.send_response(HTTPStatus.SEE_OTHER)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+
         def _reject(self, reason: str, message: str):
             sys.stderr.write(
                 f"[argus.web] 403 {reason}: {self.command} "
@@ -502,15 +624,31 @@ def create_server(
             )
             return False
 
-        def _send_json(self, status: HTTPStatus, payload: dict):
+        def _send_json(
+            self,
+            status: HTTPStatus,
+            payload: dict,
+            headers: dict | None = None,
+        ):
             self._send(
                 status,
                 "application/json; charset=utf-8",
                 json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers,
             )
 
-        def _send(self, status: HTTPStatus, content_type: str, body: bytes):
+        def _send(
+            self,
+            status: HTTPStatus,
+            content_type: str,
+            body: bytes,
+            headers: dict | None = None,
+        ):
             self.send_response(status)
+
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
+
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -537,8 +675,9 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument(
         "--public-origin",
-        help="https://домен обратного прокси с авторизацией",
+        help="https://домен обратного прокси (требует пароль)",
     )
+    parser.add_argument("--auth-file", default="data/web_auth.json")
     args = parser.parse_args()
 
     if args.public_origin and not re.fullmatch(
@@ -546,14 +685,31 @@ def main() -> int:
     ):
         parser.error("--public-origin: ожидается https://домен без пути")
 
+    try:
+        authenticator = Authenticator.from_file(args.auth_file)
+    except (OSError, ValueError) as error:
+        parser.error(f"учётные данные: {error}")
+
+    if args.public_origin and not authenticator.enabled:
+        parser.error(
+            "--public-origin требует входа по паролю. "
+            "Сначала выполните: python3 -m argus.auth set-password"
+        )
+
     config = load_config(args.config)
     server = create_server(
         config["reports_directory"],
         args.port,
         config_path=args.config,
         public_origin=args.public_origin,
+        authenticator=authenticator,
     )
     print(f"http://{HOST}:{server.server_address[1]}  (Ctrl+C — выход)")
+    print(
+        f"Вход по паролю: {authenticator.credentials['username']}"
+        if authenticator.enabled
+        else "Вход по паролю не настроен: python3 -m argus.auth set-password"
+    )
 
     try:
         server.serve_forever()

@@ -53,6 +53,7 @@ python3 -m argus             # сбор данных и отчёт
 python3 -m argus --offline   # анализ по сохранённым данным
 python3 -m unittest discover -s tests
 python3 -m argus.web         # веб-интерфейс http://127.0.0.1:8765
+python3 -m argus.auth set-password   # пароль веб-интерфейса
 ```
 
 `pytest` и `ruff` в окружении не установлены.
@@ -76,6 +77,7 @@ python3 -m argus.web         # веб-интерфейс http://127.0.0.1:8765
 - `argus/bybit_auth.py` — подписанный клиент только Bybit Testnet
 - `argus/execution.py` — лимитные ордера testnet после ручного CONFIRM
 - `argus/assets.py` — обзор счетов UNIFIED/FUND, переводы и конвертация testnet
+- `argus/auth.py` — вход в веб по паролю (scrypt, cookie-сессии, блокировка перебора)
 
 Счёт финансирования в API Bybit называется `FUND`, а не `FUNDING`. Fiat-Convert API
 доступен только брокерам; фиат виден в балансе `FUND` и в каталоге Convert.

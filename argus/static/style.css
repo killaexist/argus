@@ -168,6 +168,19 @@ select:focus, .amount input:focus { border-color: #87b69d; box-shadow: 0 0 0 3px
 .quote-bar span { display: block; height: 100%; background: #8dc8aa; transform-origin: left; transition: transform .2s linear; }
 .quote-card button { justify-self: start; }
 
+.login-page { display: grid; min-height: 100vh; place-items: center; }
+.login-wrap { width: min(380px, calc(100vw - 32px)); padding: 0; }
+.login-card { display: grid; gap: 14px; padding: 28px; border: 1px solid #2b3034; border-radius: 14px; background: #171a1d; box-shadow: 0 24px 80px #0006; animation: dialog-in .3s ease-out; }
+.login-card .brand { margin-bottom: 2px; }
+.login-card p.muted { margin: 0 0 6px; font-size: 13px; }
+.login-card input { width: 100%; padding: 11px; color: #e7e9ea; background: #111416; border: 1px solid #353c42; border-radius: 8px; outline: none; transition: border-color .2s, box-shadow .2s; }
+.login-card input:focus { border-color: #87b69d; box-shadow: 0 0 0 3px #87b69d18; }
+.login-card button { margin-top: 4px; padding: 11px; }
+.login-error { margin: 0; color: #e3a896; font-size: 13px; }
+.shake { animation: shake .35s; }
+@keyframes shake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+.user-box { display: flex; align-items: center; gap: 10px; color: #929aa1; font-size: 13px; }
+
 .toast { position: fixed; right: 22px; bottom: 22px; z-index: 20; max-width: 420px; padding: 13px 16px; color: #e8edef; background: #252b2f; border: 1px solid #414b52; border-radius: 10px; box-shadow: 0 12px 40px #0007; animation: toast-in .25s ease-out; }
 .toast.error { border-color: #895c50; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(10px); } }

@@ -68,6 +68,10 @@ async function api(path, options = {}, retried = false) {
   }
   const response = await fetch(path, request);
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401 && data.reason === "auth") {
+    window.location.replace("/login");
+    throw new Error("Требуется вход");
+  }
   if (response.status === 403 && data.reason === "csrf" && !retried) {
     state.session = await api("/api/session");
     return api(path, options, true);
@@ -897,6 +901,18 @@ async function init() {
   dialog.addEventListener("close", () => { state.pendingAction = null; });
   try {
     state.session = await api("/api/session");
+    if (state.session.auth) {
+      const box = document.getElementById("user-box");
+      box.append(element("span", state.session.user));
+      box.append(button("Выйти", "secondary", async () => {
+        try {
+          await post("/api/logout");
+        } finally {
+          window.location.replace("/login");
+        }
+      }));
+      box.hidden = false;
+    }
     await loadReport();
     renderTestnet();
     if (state.session.job.status === "running") pollJob();
