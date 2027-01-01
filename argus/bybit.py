@@ -176,7 +176,7 @@ class BybitCollector:
         category: str = "spot",
     ) -> list[Candle]:
 
-        candles = {}
+        candles: dict[int, Candle] = {}
         interval_ms = interval * 60_000
 
         for row in rows:

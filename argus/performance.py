@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 
 
 def money(value: Decimal) -> str:
@@ -93,7 +94,7 @@ def monthly_breakdown(
     initial_equity: Decimal,
 ) -> dict:
 
-    months = {}
+    months: dict[str, list[dict]] = {}
 
     for trade in trades:
         month = datetime.fromtimestamp(
@@ -112,7 +113,7 @@ def calibration(
     min_samples: int = 10,
 ) -> dict:
 
-    result = {}
+    result: dict[str, Any] = {}
 
     for level in ("high", "medium", "low"):
         subset = [t for t in trades if t.get("confidence") == level]

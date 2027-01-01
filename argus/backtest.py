@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from .domain import Candle
 from .indicators import atr, ema, rsi
 from .performance import (
     calibration,
@@ -88,14 +89,14 @@ def run_backtest(
         key: {candle.timestamp_ms: candle for candle in candles}
         for key, candles in timelines.items()
     }
-    histories = {key: [] for key in timelines}
+    histories: dict[str, list[Candle]] = {key: [] for key in timelines}
     times = sorted({
         timestamp
         for key in maps
         for timestamp in maps[key]
     })
 
-    open_map = {}
+    open_map: dict[str, dict] = {}
     trades = []
     realized = Decimal(0)
     equity = initial_equity

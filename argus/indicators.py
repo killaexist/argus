@@ -1,6 +1,7 @@
 """Технические признаки по закрытым свечам."""
 
 from decimal import Decimal
+from itertools import pairwise
 
 from .domain import Candle
 
@@ -34,7 +35,7 @@ def _wilder(values: list[Decimal], period: int) -> Decimal:
 
 
 def rsi(closes: list[Decimal], period: int = 14) -> Decimal:
-    changes = [b - a for a, b in zip(closes, closes[1:])]
+    changes = [b - a for a, b in pairwise(closes)]
     gain = _wilder([max(c, Decimal(0)) for c in changes], period)
     loss = _wilder([max(-c, Decimal(0)) for c in changes], period)
 
@@ -51,7 +52,7 @@ def atr(candles: list[Candle], period: int = 14) -> Decimal:
             abs(current.high - previous.close),
             abs(current.low - previous.close),
         )
-        for previous, current in zip(candles, candles[1:])
+        for previous, current in pairwise(candles)
     ]
 
     return _wilder(ranges, period)
@@ -66,7 +67,7 @@ def build_features(candles: list[Candle]) -> dict:
     latest = candles[-1]
     step = latest.interval * 60_000
 
-    for left, right in zip(candles, candles[1:]):
+    for left, right in pairwise(candles):
         if (
             right.symbol != left.symbol
             or right.category != left.category

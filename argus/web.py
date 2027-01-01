@@ -14,19 +14,20 @@ from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any, cast
 from urllib.parse import parse_qs
 
-from .auth import AuthError, Authenticator
 from .assets import (
     account_overview,
     convert_options,
     request_quote,
     transfer,
 )
+from .auth import Authenticator, AuthError
 from .bybit_auth import BybitTestnetClient
 from .config import load_config
-from .isolation import without_secrets
 from .execution import build_order, order_link_id, testnet_status
+from .isolation import without_secrets
 
 
 HOST = "127.0.0.1"
@@ -65,7 +66,7 @@ class AnalysisRunner:
     def __init__(self, config_path: str):
         self.config_path = str(Path(config_path).resolve())
         self._lock = threading.Lock()
-        self._state = {"status": "idle"}
+        self._state: dict[str, Any] = {"status": "idle"}
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -113,7 +114,7 @@ class AnalysisRunner:
                 part.strip() for part in (process.stdout, process.stderr)
                 if part and part.strip()
             )
-            state = {
+            state: dict[str, Any] = {
                 "status": "done" if process.returncode == 0 else "failed",
                 "returncode": process.returncode,
                 "output": output[-8000:],
@@ -145,7 +146,7 @@ def create_server(
     execution_lock = threading.Lock()
     submitted_orders = set()
     asset_lock = threading.Lock()
-    quotes = {}
+    quotes: dict[str, dict] = {}
 
     def config() -> dict:
         return load_config(config_path)
@@ -159,6 +160,14 @@ def create_server(
     def require_confirmation(body: dict) -> None:
         if body.get("confirmation") != "CONFIRM":
             raise ValueError("Введите CONFIRM для подтверждения")
+
+    def text_field(body: dict, name: str) -> str:
+        value = body.get(name)
+
+        if not isinstance(value, str):
+            raise ValueError(f"Поле {name} должно быть строкой")
+
+        return value
 
     def client():
         if client_factory is not None:
@@ -433,10 +442,10 @@ def create_server(
             with asset_lock:
                 result = transfer(
                     client(),
-                    body.get("fromAccount"),
-                    body.get("toAccount"),
-                    body.get("coin"),
-                    body.get("amount"),
+                    text_field(body, "fromAccount"),
+                    text_field(body, "toAccount"),
+                    text_field(body, "coin"),
+                    text_field(body, "amount"),
                 )
 
             self._send_json(HTTPStatus.OK, result)
@@ -445,10 +454,10 @@ def create_server(
             require_asset_management()
             quote = request_quote(
                 client(),
-                body.get("account"),
-                body.get("fromCoin"),
-                body.get("toCoin"),
-                body.get("amount"),
+                text_field(body, "account"),
+                text_field(body, "fromCoin"),
+                text_field(body, "toCoin"),
+                text_field(body, "amount"),
             )
 
             if not quote.get("quoteTxId"):
@@ -471,6 +480,9 @@ def create_server(
             require_confirmation(body)
             require_asset_management()
             quote_id = body.get("quoteTxId")
+
+            if not isinstance(quote_id, str):
+                raise ValueError("Котировка не найдена")
 
             with asset_lock:
                 quote = quotes.get(quote_id)
@@ -600,8 +612,12 @@ def create_server(
                 "reason": reason,
             })
 
+        def _port(self) -> int:
+            address = cast(tuple, self.server.server_address)
+            return int(address[1])
+
         def _origins(self) -> tuple[str, ...]:
-            port_number = self.server.server_address[1]
+            port_number = self._port()
             local = (
                 f"http://{HOST}:{port_number}",
                 f"http://localhost:{port_number}",
@@ -609,7 +625,7 @@ def create_server(
             return local + ((public_origin,) if public_origin else ())
 
         def _valid_host(self) -> bool:
-            port_number = self.server.server_address[1]
+            port_number = self._port()
             allowed = (
                 f"{HOST}:{port_number}",
                 f"localhost:{port_number}",
@@ -706,8 +722,9 @@ def main() -> int:
         authenticator=authenticator,
     )
     print(f"http://{HOST}:{server.server_address[1]}  (Ctrl+C — выход)")
+    credentials = authenticator.credentials or {}
     print(
-        f"Вход по паролю: {authenticator.credentials['username']}"
+        f"Вход по паролю: {credentials.get('username', '')}"
         if authenticator.enabled
         else "Вход по паролю не настроен: python3 -m argus.auth set-password"
     )

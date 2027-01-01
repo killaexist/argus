@@ -1,6 +1,7 @@
 """Счета Bybit Testnet: Единый торговый и Финансирования."""
 
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 
 ACCOUNT_NAMES = {
@@ -313,7 +314,10 @@ def account_overview(client) -> dict:
         ("UNIFIED", _unified, {}),
         ("FUND", _fund, fund_values),
     ):
-        account = {"type": account_type, "name": ACCOUNT_NAMES[account_type]}
+        account: dict[str, Any] = {
+            "type": account_type,
+            "name": ACCOUNT_NAMES[account_type],
+        }
 
         try:
             account.update(loader(client, values))

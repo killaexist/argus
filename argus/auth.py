@@ -297,6 +297,9 @@ class Authenticator:
     def login(self, username, password, client: str) -> tuple[str, dict]:
         self.guard.check(client)
 
+        if self.credentials is None:
+            raise AuthError("Вход по паролю не настроен")
+
         if not isinstance(username, str) or not isinstance(password, str):
             username, password = "", ""
 

@@ -12,8 +12,8 @@ from pathlib import Path
 from unittest import mock
 
 from argus.auth import (
-    AuthError,
     Authenticator,
+    AuthError,
     LoginGuard,
     SessionStore,
     hash_password,
@@ -83,9 +83,12 @@ class TestPasswords(unittest.TestCase):
                     mock.patch("sys.stdout"):
                 self.assertEqual(main(["--file", path, "set-password"]), 0)
 
-            self.assertTrue(verify_password(load_credentials(path)["password"], PASSWORD))
+            record = load_credentials(path)["password"]
+            self.assertTrue(verify_password(record, PASSWORD))
 
-            with mock.patch("argus.auth.getpass.getpass", side_effect=[PASSWORD, "other"]), \
+            mismatch = [PASSWORD, "other"]
+
+            with mock.patch("argus.auth.getpass.getpass", side_effect=mismatch), \
                     mock.patch("sys.stderr"):
                 self.assertEqual(main(["--file", path, "set-password"]), 1)
 
@@ -137,6 +140,12 @@ class TestGuardAndSessions(unittest.TestCase):
         clock.now += 25
         self.assertIsNone(store.get(token))
 
+    def test_login_disabled_rejected(self):
+        auth = Authenticator(None)
+
+        with self.assertRaises(AuthError):
+            auth.login("argus", PASSWORD, "client")
+
     def test_wrong_user_and_password(self):
         auth = Authenticator(fast_credentials())
 
@@ -158,7 +167,8 @@ class TestWebAuth(unittest.TestCase):
         )
         config_path = Path(self.temp.name) / "core.json"
         config_path.write_text(json.dumps(config), encoding="utf-8")
-        (Path(self.temp.name) / "market_1.json").write_text('{"id": 1}', encoding="utf-8")
+        report = Path(self.temp.name) / "market_1.json"
+        report.write_text('{"id": 1}', encoding="utf-8")
         self.auth = Authenticator(
             fast_credentials(),
             guard=LoginGuard(max_failures=3),
@@ -187,7 +197,8 @@ class TestWebAuth(unittest.TestCase):
             )
             response = connection.getresponse()
             raw = response.read()
-            data = json.loads(raw) if "json" in response.getheader("Content-Type", "") else raw
+            is_json = "json" in response.getheader("Content-Type", "")
+            data = json.loads(raw) if is_json else raw
             return response.status, dict(response.getheaders()), data
         finally:
             connection.close()
@@ -230,7 +241,9 @@ class TestWebAuth(unittest.TestCase):
         self.assertIn("Secure", cookie)
         session_cookie = cookie.split(";", 1)[0]
 
-        status, _, session = self.request("GET", "/api/session", headers={"Cookie": session_cookie})
+        status, _, session = self.request(
+            "GET", "/api/session", headers={"Cookie": session_cookie}
+        )
         self.assertEqual(status, 200)
         self.assertEqual(session["user"], "argus")
         self.assertEqual(self.request(

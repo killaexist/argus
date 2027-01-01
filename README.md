@@ -276,11 +276,12 @@ python3 -m argus --testnet-execute
 ## Проверка и ограничения
 
 ```bash
-python3 -m unittest discover -s tests
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+.venv/bin/pytest
+.venv/bin/ruff check .
+.venv/bin/mypy
+node --check argus/static/app.js
 ```
-
-`pytest` и `ruff` в окружении могут отсутствовать; проект использует
-стандартный `unittest`.
 
 Ограничения текущей версии:
 

@@ -39,11 +39,17 @@ python3 -m argus --testnet-status    # счета Bybit Testnet в JSON
 python3 -m argus.web                 # панель http://127.0.0.1:8765
 python3 -m argus.web --public-origin https://домен   # за TLS-прокси, требует пароль
 python3 -m argus.auth set-password   # пароль панели (хэш в data/web_auth.json)
-python3 -m unittest discover -s tests
+.venv/bin/pytest
+.venv/bin/ruff check .
+.venv/bin/mypy
 node --check argus/static/app.js
 ```
 
-Проверки перед коммитом: сейчас `unittest` и `node --check`. После задачи этапа 1 «pytest, ruff, mypy» — `pytest`, `ruff check`, `mypy argus`.
+Dev-инструменты ставятся в `.venv` (системный Python остаётся без зависимостей):
+```bash
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+```
+Проверки перед коммитом: `.venv/bin/pytest`, `.venv/bin/ruff check .`, `.venv/bin/mypy`, `node --check argus/static/app.js`.
 
 ## Структура (текущая)
 

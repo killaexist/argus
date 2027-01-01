@@ -5,6 +5,8 @@ import json
 import sys
 import time
 
+from decimal import Decimal
+
 from . import __version__
 from .agents import run_pipeline
 from .analytics import analyze, analyze_derivatives
@@ -19,7 +21,6 @@ from .indicators import build_features
 from .paper import PaperEngine, write_monthly_reports
 from .reports import export_report
 from .storage import SQLiteRepository
-from decimal import Decimal
 
 
 def collect_candles(

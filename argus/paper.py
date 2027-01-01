@@ -26,7 +26,7 @@ DECIMAL_FIELDS = (
 
 def _row_to_dict(cursor, row) -> dict:
     names = [column[0] for column in cursor.description]
-    item = dict(zip(names, row))
+    item = dict(zip(names, row, strict=True))
 
     for field in DECIMAL_FIELDS:
         if item.get(field) is not None:
@@ -72,7 +72,7 @@ class PaperEngine:
     def _update(self, position_id: int, fields: dict) -> None:
         values = []
 
-        for key, value in fields.items():
+        for value in fields.values():
             values.append(str(value) if isinstance(value, Decimal) else value)
 
         assignments = ", ".join(f"{key} = ?" for key in fields)
@@ -401,7 +401,7 @@ def write_monthly_reports(
 
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True)
-    months = {}
+    months: dict[str, list[dict]] = {}
 
     for trade in trades:
         if not trade.get("closed_at_ms"):

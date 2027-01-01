@@ -272,10 +272,15 @@ class SQLiteRepository:
 
         return [
             Candle(
-                row[0],
-                row[1],
-                row[2],
-                *[Decimal(value) for value in row[3:9]],
+                symbol=row[0],
+                interval=row[1],
+                timestamp_ms=row[2],
+                open=Decimal(row[3]),
+                high=Decimal(row[4]),
+                low=Decimal(row[5]),
+                close=Decimal(row[6]),
+                volume=Decimal(row[7]),
+                turnover=Decimal(row[8]),
                 category=row[9],
             )
             for row in reversed(rows)

@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from decimal import Decimal, ROUND_DOWN
+from decimal import ROUND_DOWN, Decimal
 
 from .bybit_auth import BybitTestnetClient
 

@@ -1,6 +1,7 @@
 """Загрузка и проверка конфигурации."""
 
 import json
+
 from pathlib import Path
 
 from .domain import MARKET_CATEGORIES

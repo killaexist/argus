@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, fields
 from decimal import ROUND_DOWN, Decimal
+from typing import Any
 
 
 MAX_HORIZON_DAYS = 14
@@ -57,11 +58,12 @@ class RiskLimits:
         if set(data) - known:
             raise ValueError("Неизвестные параметры риска")
 
-        return cls(**{
+        values: dict[str, Any] = {
             key: int(value) if key == "max_open_positions"
             else Decimal(str(value))
             for key, value in data.items()
-        })
+        }
+        return cls(**values)
 
 
 @dataclass(frozen=True, slots=True)

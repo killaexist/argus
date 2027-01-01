@@ -5,8 +5,32 @@ description = "Local cryptocurrency market research platform"
 requires-python = ">=3.12"
 dependencies = []
 
+[project.optional-dependencies]
+dev = [
+    "pytest>=9",
+    "ruff>=0.17",
+    "mypy>=2",
+]
+
 [tool.ruff]
 line-length = 88
+target-version = "py312"
+extend-exclude = [".venv", "data", "reports"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+lines-between-types = 1
+lines-after-imports = 2
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["argus"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true

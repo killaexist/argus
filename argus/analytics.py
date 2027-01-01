@@ -1,8 +1,9 @@
 """Базовые математические показатели рынка."""
 
+from datetime import UTC, datetime
 from decimal import Decimal
+from itertools import pairwise
 from statistics import pstdev
-from datetime import datetime, UTC
 
 from .domain import Candle, FundingRate, OpenInterest
 
@@ -31,7 +32,7 @@ def analyze(candles: list[Candle]) -> dict:
         ):
             raise ValueError("Смешаны разные инструменты или интервалы")
 
-    for left, right in zip(window, window[1:]):
+    for left, right in pairwise(window):
         if right.timestamp_ms - left.timestamp_ms != interval_ms:
             raise ValueError(
                 "Обнаружен пропуск или дубликат свечей"
@@ -58,7 +59,7 @@ def analyze(candles: list[Candle]) -> dict:
 
     returns = [
         float((right.close / left.close - 1) * 100)
-        for left, right in zip(window, window[1:])
+        for left, right in pairwise(window)
     ]
 
     volatility = pstdev(returns)
@@ -92,7 +93,7 @@ def analyze_derivatives(
     open_interest: list[OpenInterest],
 ) -> dict:
 
-    result = {
+    result: dict[str, str | float | None] = {
         "funding_rate_last": None,
         "funding_rate_avg": None,
         "open_interest_last": None,

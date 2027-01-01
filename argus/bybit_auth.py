@@ -24,7 +24,7 @@ ASSET_ACCOUNTS = {
 
 def load_env(path: str = ".env", export: bool = True) -> dict:
     file = Path(path)
-    loaded = {}
+    loaded: dict[str, str] = {}
 
     if not file.exists():
         return loaded
@@ -187,9 +187,11 @@ class BybitTestnetClient:
             except (ValueError, UnicodeDecodeError):
                 message = str(error)
 
-            raise RuntimeError(f"Bybit testnet HTTP {error.code}: {message}")
+            raise RuntimeError(
+                f"Bybit testnet HTTP {error.code}: {message}"
+            ) from error
         except (URLError, TimeoutError) as error:
-            raise RuntimeError(f"Bybit testnet недоступен: {error}")
+            raise RuntimeError(f"Bybit testnet недоступен: {error}") from error
 
         if not isinstance(result, dict):
             raise RuntimeError("Некорректный ответ Bybit testnet")

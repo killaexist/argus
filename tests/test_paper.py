@@ -10,7 +10,12 @@ from pathlib import Path
 from argus.backtest import run_backtest
 from argus.domain import Candle
 from argus.paper import PaperEngine, write_monthly_reports
-from argus.performance import calibration, monthly_breakdown, summarize_trades, trade_pnl
+from argus.performance import (
+    calibration,
+    monthly_breakdown,
+    summarize_trades,
+    trade_pnl,
+)
 from argus.storage import SQLiteRepository
 
 
@@ -89,9 +94,11 @@ class TestPerformance(unittest.TestCase):
 
     def test_summary_and_calibration(self):
         trades = [
-            {"closed_at_ms": BASE_MS, "net_pnl": "10", "confidence": "high", "fees": "1", "funding": "0"},
-            {"closed_at_ms": BASE_MS + 1, "net_pnl": "0", "confidence": "medium", "fees": "1", "funding": "0"},
-            {"closed_at_ms": BASE_MS + 2, "net_pnl": "-5", "confidence": "low", "fees": "1", "funding": "0"},
+            {"closed_at_ms": BASE_MS + offset, "net_pnl": pnl,
+             "confidence": confidence, "fees": "1", "funding": "0"}
+            for offset, pnl, confidence in (
+                (0, "10", "high"), (1, "0", "medium"), (2, "-5", "low"),
+            )
         ]
         summary = summarize_trades(trades, D(1000))
         self.assertEqual(summary["trades"], 3)

@@ -5,8 +5,8 @@ import subprocess
 import tempfile
 
 from decimal import Decimal
+from typing import Any
 
-from .domain import CurrencyRate, MarketIndex, NewsItem
 from .isolation import agent_environment
 from .reports import serialize_external
 from .risk import AccountState, RiskLimits, TradeIdea, evaluate
@@ -303,7 +303,7 @@ def run_pipeline(
         analyst_prompt(context, max_proposals),
     )
     proposals = _normalize_proposals(analyst, max_proposals, allowed)
-    pipeline = {
+    pipeline: dict[str, Any] = {
         "models": dict(models),
         "analyst": analyst,
         "critic": None,
