@@ -1,22 +1,36 @@
-"""Локальный веб-интерфейс только для чтения."""
+"""Локальный веб-интерфейс ARGUS CORE."""
 
 import argparse
+import hmac
 import json
+import secrets
+import subprocess
+import sys
+import threading
 
+from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .bybit_auth import BybitTestnetClient, load_env
 from .config import load_config
+from .execution import build_order, order_link_id, testnet_status
 
 
 HOST = "127.0.0.1"
+PROJECT_DIR = Path(__file__).parent.parent
 STATIC_DIR = Path(__file__).parent / "static"
 STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
+MAX_BODY = 16_384
+
+
+def _iso_now() -> str:
+    return datetime.now(UTC).isoformat()
 
 
 def latest_report(directory: str) -> dict | None:
@@ -32,42 +46,306 @@ def latest_report(directory: str) -> dict | None:
     return None
 
 
-def create_server(reports_directory: str, port: int) -> ThreadingHTTPServer:
+class AnalysisRunner:
+
+    def __init__(self, config_path: str):
+        self.config_path = str(Path(config_path).resolve())
+        self._lock = threading.Lock()
+        self._state = {"status": "idle"}
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return dict(self._state)
+
+    def start(self, offline: bool, no_agents: bool) -> dict:
+        with self._lock:
+            if self._state.get("status") == "running":
+                raise RuntimeError("Анализ уже выполняется")
+
+            self._state = {
+                "status": "running",
+                "started_at": _iso_now(),
+                "offline": offline,
+                "no_agents": no_agents,
+            }
+
+        thread = threading.Thread(
+            target=self._run,
+            args=(offline, no_agents),
+            daemon=True,
+        )
+        thread.start()
+        return self.snapshot()
+
+    def _run(self, offline: bool, no_agents: bool) -> None:
+        command = [sys.executable, "-m", "argus", "--config", self.config_path]
+
+        if offline:
+            command.append("--offline")
+
+        if no_agents:
+            command.append("--no-agents")
+
+        try:
+            process = subprocess.run(
+                command,
+                cwd=PROJECT_DIR,
+                capture_output=True,
+                text=True,
+                timeout=3600,
+            )
+            output = "\n".join(
+                part.strip() for part in (process.stdout, process.stderr)
+                if part and part.strip()
+            )
+            state = {
+                "status": "done" if process.returncode == 0 else "failed",
+                "returncode": process.returncode,
+                "output": output[-8000:],
+            }
+        except Exception as error:
+            state = {"status": "failed", "output": str(error)[-2000:]}
+
+        with self._lock:
+            self._state = {
+                **self._state,
+                **state,
+                "finished_at": _iso_now(),
+            }
+
+
+def create_server(
+    reports_directory: str,
+    port: int,
+    config_path: str = "config/core.json",
+    client_factory=None,
+    analysis_runner=None,
+) -> ThreadingHTTPServer:
+
+    csrf_token = secrets.token_urlsafe(32)
+    runner = analysis_runner or AnalysisRunner(config_path)
+    execution_lock = threading.Lock()
+    submitted_orders = set()
+
+    def config() -> dict:
+        return load_config(config_path)
+
+    def client():
+        if client_factory is not None:
+            return client_factory()
+
+        load_env()
+        return BybitTestnetClient()
+
+    def executable_signals() -> list[dict]:
+        report = latest_report(reports_directory) or {}
+        signals = (report.get("agents") or {}).get("signals") or []
+        return [item for item in signals if item.get("executable")]
 
     class Handler(BaseHTTPRequestHandler):
 
         def do_GET(self):
-            port_number = self.server.server_address[1]
-            allowed_hosts = (
-                f"{HOST}:{port_number}",
-                f"localhost:{port_number}",
-            )
-
-            if self.headers.get("Host") not in allowed_hosts:
-                self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+            if not self._valid_host():
                 return
 
             path = self.path.split("?", 1)[0]
 
-            if path == "/api/report":
-                report = latest_report(reports_directory)
+            try:
+                if path == "/api/session":
+                    self._send_json(HTTPStatus.OK, {
+                        "csrf_token": csrf_token,
+                        "testnet_execution": config().get(
+                            "testnet_execution", False
+                        ),
+                        "mainnet_execution": False,
+                        "job": runner.snapshot(),
+                    })
+                elif path == "/api/report":
+                    report = latest_report(reports_directory)
 
-                if report is None:
-                    self._send_json(
-                        HTTPStatus.NOT_FOUND, {"error": "no reports"}
+                    if report is None:
+                        self._send_json(
+                            HTTPStatus.NOT_FOUND, {"error": "no reports"}
+                        )
+                        return
+
+                    self._send_json(HTTPStatus.OK, report)
+                elif path == "/api/testnet/status":
+                    self._send_json(HTTPStatus.OK, testnet_status(client()))
+                elif path in STATIC_FILES:
+                    name, content_type = STATIC_FILES[path]
+                    self._send(
+                        HTTPStatus.OK,
+                        content_type,
+                        (STATIC_DIR / name).read_bytes(),
                     )
-                    return
+                else:
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND, {"error": "not found"}
+                    )
+            except Exception as error:
+                self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(error)})
 
-                self._send_json(HTTPStatus.OK, report)
-            elif path in STATIC_FILES:
-                name, content_type = STATIC_FILES[path]
-                self._send(
-                    HTTPStatus.OK,
-                    content_type,
-                    (STATIC_DIR / name).read_bytes(),
+        def do_POST(self):
+            if not self._valid_host():
+                return
+
+            origins = self._origins()
+
+            if (
+                self.headers.get("Origin") not in origins
+                or not hmac.compare_digest(
+                    self.headers.get("X-CSRF-Token", ""), csrf_token
                 )
-            else:
-                self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+            ):
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                return
+
+            content_type = self.headers.get("Content-Type", "").split(";")[0]
+
+            if content_type != "application/json":
+                self._send_json(
+                    HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                    {"error": "expected application/json"},
+                )
+                return
+
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+
+                if not 0 <= length <= MAX_BODY:
+                    raise ValueError("invalid body size")
+
+                body = json.loads(self.rfile.read(length) or b"{}")
+
+                if not isinstance(body, dict):
+                    raise ValueError("expected JSON object")
+            except (ValueError, json.JSONDecodeError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+
+            path = self.path.split("?", 1)[0]
+
+            try:
+                if path == "/api/analysis":
+                    job = runner.start(
+                        body.get("offline") is True,
+                        body.get("no_agents") is True,
+                    )
+                    self._send_json(HTTPStatus.ACCEPTED, job)
+                elif path == "/api/testnet/orders":
+                    self._prepare_orders()
+                elif path == "/api/testnet/execute":
+                    self._execute_order(body)
+                else:
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND, {"error": "not found"}
+                    )
+            except RuntimeError as error:
+                self._send_json(HTTPStatus.CONFLICT, {"error": str(error)})
+            except (KeyError, TypeError, ValueError) as error:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            except Exception as error:
+                self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(error)})
+
+        def _prepare_orders(self):
+            if config().get("testnet_execution") is not True:
+                raise RuntimeError(
+                    "testnet_execution отключён в config/core.json"
+                )
+
+            exchange = client()
+            orders = []
+
+            for signal in executable_signals():
+                instrument = exchange.instrument(
+                    signal["symbol"], signal["category"]
+                )
+                order = build_order(signal, instrument)
+                orders.append({
+                    "order": order,
+                    "signal": {
+                        key: signal.get(key)
+                        for key in (
+                            "symbol", "category", "side", "entry", "stop",
+                            "target", "horizon_days", "confidence",
+                        )
+                    },
+                    "max_loss": signal.get("risk", {}).get("max_loss"),
+                    "submitted": order["orderLinkId"] in submitted_orders,
+                })
+
+            self._send_json(HTTPStatus.OK, {"orders": orders})
+
+        def _execute_order(self, body: dict):
+            if body.get("confirmation") != "CONFIRM":
+                raise ValueError("Введите CONFIRM для отправки")
+
+            if config().get("testnet_execution") is not True:
+                raise RuntimeError(
+                    "testnet_execution отключён в config/core.json"
+                )
+
+            link_id = body.get("orderLinkId")
+
+            if not isinstance(link_id, str):
+                raise ValueError("Не задан orderLinkId")
+
+            with execution_lock:
+                if link_id in submitted_orders:
+                    raise RuntimeError("Ордер уже отправлен из веб-интерфейса")
+
+                matches = [
+                    signal for signal in executable_signals()
+                    if order_link_id(signal) == link_id
+                ]
+
+                if len(matches) != 1:
+                    raise ValueError("Сигнал не найден в последнем отчёте")
+
+                signal = matches[0]
+                exchange = client()
+                instrument = exchange.instrument(
+                    signal["symbol"], signal["category"]
+                )
+                order = build_order(signal, instrument)
+
+                if order["orderLinkId"] != link_id:
+                    raise ValueError("Параметры ордера изменились")
+
+                if order["category"] == "linear":
+                    exchange.set_leverage(order["symbol"], 1)
+
+                response = exchange.create_order(order)
+                submitted_orders.add(link_id)
+
+            self._send_json(HTTPStatus.OK, {
+                "status": "submitted",
+                "symbol": order["symbol"],
+                "category": order["category"],
+                "orderId": response.get("orderId"),
+                "orderLinkId": response.get("orderLinkId", link_id),
+            })
+
+        def _origins(self) -> tuple[str, str]:
+            port_number = self.server.server_address[1]
+            return (
+                f"http://{HOST}:{port_number}",
+                f"http://localhost:{port_number}",
+            )
+
+        def _valid_host(self) -> bool:
+            port_number = self.server.server_address[1]
+            allowed = (
+                f"{HOST}:{port_number}",
+                f"localhost:{port_number}",
+            )
+
+            if self.headers.get("Host") in allowed:
+                return True
+
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+            return False
 
         def _send_json(self, status: HTTPStatus, payload: dict):
             self._send(
@@ -84,7 +362,8 @@ def create_server(reports_directory: str, port: int) -> ThreadingHTTPServer:
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self'; frame-ancestors 'none'",
+                "default-src 'self'; frame-ancestors 'none'; "
+                "base-uri 'none'; form-action 'self'",
             )
             self.end_headers()
             self.wfile.write(body)
@@ -92,7 +371,9 @@ def create_server(reports_directory: str, port: int) -> ThreadingHTTPServer:
         def log_message(self, format, *args):
             pass
 
-    return ThreadingHTTPServer((HOST, port), Handler)
+    server = ThreadingHTTPServer((HOST, port), Handler)
+    server.daemon_threads = True
+    return server
 
 
 def main() -> int:
@@ -102,7 +383,11 @@ def main() -> int:
     args = parser.parse_args()
 
     config = load_config(args.config)
-    server = create_server(config["reports_directory"], args.port)
+    server = create_server(
+        config["reports_directory"],
+        args.port,
+        config_path=args.config,
+    )
     print(f"http://{HOST}:{server.server_address[1]}  (Ctrl+C — выход)")
 
     try:

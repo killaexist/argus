@@ -3,15 +3,45 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
   <title>ARGUS CORE</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header>
-    <h1>ARGUS CORE</h1>
-    <p id="status">Загрузка…</p>
+  <header class="topbar">
+    <div>
+      <div class="brand"><span class="brand-mark"></span> ARGUS CORE</div>
+      <p id="status" class="muted">Загрузка…</p>
+    </div>
+    <nav class="tabs" aria-label="Разделы">
+      <button class="tab active" data-tab="main">Основной Bybit</button>
+      <button class="tab" data-tab="paper">Paper и бэктест</button>
+      <button class="tab" data-tab="testnet">Testnet</button>
+    </nav>
   </header>
-  <main id="content"></main>
+
+  <main>
+    <div id="main" class="panel active"></div>
+    <div id="paper" class="panel" hidden></div>
+    <div id="testnet" class="panel" hidden></div>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <dialog id="confirm-dialog">
+    <form id="confirm-form">
+      <h2>Подтверждение Testnet-ордера</h2>
+      <div id="confirm-details"></div>
+      <label for="confirmation">Введите CONFIRM</label>
+      <input id="confirmation" name="confirmation" autocomplete="off" required>
+      <p class="muted">Ордер будет отправлен на Bybit Testnet. Mainnet недоступен.</p>
+      <div class="dialog-actions">
+        <button type="button" id="confirm-cancel" class="secondary">Отмена</button>
+        <button type="submit" class="danger">Отправить на Testnet</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="/app.js"></script>
 </body>
 </html>
