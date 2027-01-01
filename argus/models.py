@@ -17,6 +17,29 @@ MODEL_FEATURE_KEYS = (
 _EPSILON = 1e-12
 
 
+def lightgbm_available() -> bool:
+    try:
+        import lightgbm  # noqa: F401
+        import numpy  # noqa: F401
+    except ImportError:
+        return False
+
+    return True
+
+
+def _import_lightgbm():
+    try:
+        import lightgbm as lgb
+        import numpy as np
+    except ImportError as error:
+        raise RuntimeError(
+            "LightGBM требует optional extra: "
+            "pip install -e '.[ml]'"
+        ) from error
+
+    return lgb, np
+
+
 def extract_feature_row(features: dict) -> dict[str, float]:
     def number(key: str) -> float:
         try:
@@ -214,6 +237,109 @@ class LogisticRegression:
         ]
 
 
+class LightGBMModel:
+    """Градиентный бустинг LightGBM (optional extra `ml`)."""
+
+    name = "lightgbm"
+
+    def __init__(
+        self,
+        num_leaves: int = 7,
+        learning_rate: float = 0.1,
+        n_estimators: int = 50,
+        min_child_samples: int = 2,
+    ):
+        if (
+            num_leaves < 2
+            or learning_rate <= 0
+            or n_estimators <= 0
+            or min_child_samples <= 0
+        ):
+            raise ValueError("Некорректные параметры LightGBM")
+
+        self.num_leaves = num_leaves
+        self.learning_rate = learning_rate
+        self.n_estimators = n_estimators
+        self.min_child_samples = min_child_samples
+        self.keys: tuple[str, ...] = ()
+        self.booster = None
+        self.constant: float | None = None
+
+    def fit(
+        self,
+        rows: list[dict[str, float]],
+        labels: list[int],
+    ) -> "LightGBMModel":
+        lgb, np = _import_lightgbm()
+
+        if not rows or len(rows) != len(labels):
+            raise ValueError("Нужны непустые строки и метки одинаковой длины")
+
+        self.keys = tuple(sorted(rows[0].keys()))
+
+        for row in rows:
+            if set(row.keys()) != set(self.keys):
+                raise ValueError("Разный набор признаков в строках")
+
+        for label in labels:
+            if label not in (0, 1):
+                raise ValueError("Метки должны быть 0 или 1")
+
+        if len(set(labels)) < 2:
+            self.constant = sum(labels) / len(labels)
+            self.booster = None
+            return self
+
+        matrix = np.asarray([
+            [float(row[key]) for key in self.keys]
+            for row in rows
+        ], dtype=float)
+        params = {
+            "objective": "binary",
+            "metric": "binary_logloss",
+            "verbosity": -1,
+            "num_leaves": self.num_leaves,
+            "learning_rate": self.learning_rate,
+            "min_data_in_leaf": self.min_child_samples,
+            "seed": 42,
+            "deterministic": True,
+            "force_col_wise": True,
+            "num_threads": 1,
+            "bagging_fraction": 1.0,
+            "feature_fraction": 1.0,
+        }
+        self.constant = None
+        dataset = lgb.Dataset(matrix, label=labels)
+        self.booster = lgb.train(
+            params, dataset, num_boost_round=self.n_estimators
+        )
+        return self
+
+    def predict_proba(
+        self, rows: list[dict[str, float]]
+    ) -> list[float]:
+        if self.constant is not None:
+            return [self.constant] * len(rows)
+
+        if self.booster is None or not self.keys:
+            raise RuntimeError("Модель не обучена")
+
+        _, np = _import_lightgbm()
+        matrix = np.asarray([
+            [float(row[key]) for key in self.keys]
+            for row in rows
+        ], dtype=float)
+
+        if matrix.size == 0:
+            return []
+
+        values = self.booster.predict(matrix)
+        return [
+            min(1.0, max(0.0, float(value)))
+            for value in values
+        ]
+
+
 def evaluate_probabilities(
     probabilities: list[float], labels: list[int]
 ) -> dict:
@@ -272,30 +398,45 @@ def fit_and_compare(
     test_rows: list[dict[str, float]],
     test_labels: list[int],
     metric: str = "log_loss",
+    include_lightgbm: bool = True,
 ) -> dict:
     if not test_rows:
         raise ValueError("Пустая тестовая выборка")
 
-    rules = RuleModel()
+    predictions: dict[str, list[float]] = {
+        "rules": RuleModel().predict_proba(test_rows),
+    }
     logistic = LogisticRegression().fit(train_rows, train_labels)
-    rule_metrics = evaluate_probabilities(
-        rules.predict_proba(test_rows), test_labels
-    )
-    logistic_metrics = evaluate_probabilities(
-        logistic.predict_proba(test_rows), test_labels
-    )
-    selected = choose_model(
-        rule_metrics, logistic_metrics, metric=metric
-    )
-    accepted = selected == "logistic"
+    predictions["logistic"] = logistic.predict_proba(test_rows)
+    candidates = ["rules", "logistic"]
+
+    if include_lightgbm and lightgbm_available():
+        lightgbm_model = LightGBMModel().fit(
+            train_rows, train_labels
+        )
+        predictions["lightgbm"] = lightgbm_model.predict_proba(
+            test_rows
+        )
+        candidates.append("lightgbm")
+
+    metrics = {
+        name: evaluate_probabilities(values, test_labels)
+        for name, values in predictions.items()
+    }
+    selected = "rules"
+
+    for name in candidates[1:]:
+        if metrics[name][metric] < metrics[selected][metric]:
+            selected = name
+
+    accepted = selected != "rules"
     return {
-        "models": {
-            "rules": rule_metrics,
-            "logistic": logistic_metrics,
-        },
+        "models": metrics,
+        "candidates": candidates,
         "metric": metric,
         "selected": selected,
         "accepted_complex": accepted,
+        "lightgbm_available": lightgbm_available(),
         "train_samples": len(train_rows),
         "test_samples": len(test_rows),
     }

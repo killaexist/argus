@@ -3,9 +3,11 @@
 import unittest
 
 from decimal import Decimal
+from unittest import mock
 
 from argus.domain import Candle
 from argus.models import (
+    LightGBMModel,
     LogisticRegression,
     RuleModel,
     build_dataset,
@@ -14,6 +16,7 @@ from argus.models import (
     extract_feature_row,
     fit_and_compare,
     fit_and_compare_on_candles,
+    lightgbm_available,
 )
 
 
@@ -111,10 +114,10 @@ class TestModels(unittest.TestCase):
         report = fit_and_compare(
             rows[:30], labels[:30], rows[30:], labels[30:]
         )
-        self.assertIn(report["selected"], ("rules", "logistic"))
+        self.assertIn(report["selected"], report["candidates"])
         self.assertEqual(
             report["accepted_complex"],
-            report["selected"] == "logistic",
+            report["selected"] != "rules",
         )
         self.assertEqual(report["test_samples"], len(rows) - 30)
         self.assertIn("rules", report["models"])
@@ -172,15 +175,71 @@ class TestModels(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_dataset([], horizon_minutes=240)
 
+    def test_without_lightgbm_extra_skips_it(self):
+        rows, labels = make_rows()
+        with mock.patch(
+            "argus.models.lightgbm_available", return_value=False
+        ):
+            report = fit_and_compare(
+                rows[:30], labels[:30], rows[30:], labels[30:]
+            )
+        self.assertNotIn("lightgbm", report["models"])
+        self.assertEqual(
+            report["candidates"], ["rules", "logistic"]
+        )
+
+    @unittest.skipUnless(lightgbm_available(), "lightgbm не установлен")
+    def test_lightgbm_nonlinear_data(self):
+        rows = []
+        labels = []
+
+        for x in range(-5, 6):
+            for y in range(-5, 6):
+                rows.append({"x": float(x), "y": float(y)})
+                labels.append(
+                    1 if x * x + y * y >= 8 else 0
+                )
+
+        model = LightGBMModel(n_estimators=30).fit(rows, labels)
+        probabilities = model.predict_proba(rows)
+        metrics = evaluate_probabilities(probabilities, labels)
+        self.assertGreaterEqual(metrics["accuracy"], 0.9)
+        self.assertTrue(all(0.0 <= p <= 1.0 for p in probabilities))
+
+        single = LightGBMModel().fit(
+            [{"x": 1.0}, {"x": 2.0}], [1, 1]
+        )
+        self.assertEqual(single.predict_proba([{"x": 2.0}]), [1.0])
+        with self.assertRaises(RuntimeError):
+            LightGBMModel().predict_proba([{"x": 1.0}])
+        with self.assertRaises(ValueError):
+            LightGBMModel(num_leaves=1)
+
+    @unittest.skipUnless(lightgbm_available(), "lightgbm не установлен")
+    def test_lightgbm_participates_in_comparison(self):
+        rows, labels = make_rows()
+        report = fit_and_compare(
+            rows[:30], labels[:30], rows[30:], labels[30:]
+        )
+        self.assertIn("lightgbm", report["models"])
+        self.assertIn("lightgbm", report["candidates"])
+        ordered = report["candidates"]
+        expected = min(
+            ordered, key=lambda name: report["models"][name]["log_loss"]
+        )
+        self.assertEqual(report["selected"], expected)
+        self.assertEqual(
+            report["accepted_complex"], expected != "rules"
+        )
+
     def test_fit_on_candles(self):
         report = fit_and_compare_on_candles(
             make_candles(200), horizon_minutes=240
         )
-        self.assertIn(report["selected"], ("rules", "logistic"))
+        self.assertIn(report["selected"], report["candidates"])
         self.assertEqual(
             report["accepted_complex"],
-            report["models"]["logistic"]["log_loss"]
-            < report["models"]["rules"]["log_loss"],
+            report["selected"] != "rules",
         )
         self.assertIn("samples", report)
 

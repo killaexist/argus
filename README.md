@@ -245,6 +245,7 @@ BYBIT_API_SECRET=ваш_secret
 - `python3 -m argus.maintenance restore <копия> <цель>` — восстановление и проверка.
 - `python3 -m argus.maintenance retention` — удаление сделок/стакана/тикеров старше `stream_retention_days`.
 - `python3 -m argus.maintenance archive` — выгрузка истории в Parquet (`data/archive/`); требует optional extra: `.venv/bin/pip install -e '.[dev,archive]'`.
+- LightGBM для сравнения моделей (`ANL-04`) — optional extra: `.venv/bin/pip install -e '.[dev,ml]'`; без него работают правила и логистическая регрессия.
 - Структурированные JSON-логи пишутся в `logs/argus.jsonl` с ротацией; секреты маскируются.
 
 ### Новости, валюты, индексы

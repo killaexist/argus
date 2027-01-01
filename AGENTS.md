@@ -54,6 +54,7 @@ Dev-инструменты ставятся в `.venv` (системный Pytho
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 # Parquet-архив (опционально): .venv/bin/pip install -e '.[dev,archive]'
+# LightGBM для ANL-04 (опционально): .venv/bin/pip install -e '.[dev,ml]'
 ```
 Проверки перед коммитом: `.venv/bin/pytest`, `.venv/bin/ruff check .`, `.venv/bin/mypy`, `node --check argus/static/app.js`.
 
@@ -69,7 +70,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - `logs.py`, `backup.py`, `retention.py`, `archive.py`, `health.py`, `maintenance.py` — JSONL-логи с маскировкой, бэкап/восстановление, срок хранения потока, Parquet-архив, health-check и CLI обслуживания
 - `analytics.py` — базовые метрики и анализ деривативов
 - `indicators.py` — RSI, ATR, EMA, SMA, MACD, VWAP, Bollinger, ADX, волатильность
-- `microstructure.py`, `regime.py`, `models.py` — спред/дисбаланс/CVD/проскальзывание, режим рынка, правила и логистическая регрессия
+- `microstructure.py`, `regime.py`, `models.py` — спред/дисбаланс/CVD/проскальзывание, режим рынка, правила, логистическая регрессия и LightGBM (extra `ml`)
 - `risk.py` — детерминированный Risk Engine, `HARD_CAPS`, размер позиции
 - `agents.py` — конвейер Mozg CLI (сейчас 3 роли, цель — 6 через `LLMClient`)
 - `isolation.py` — окружение агентов по белому списку и очистка секретов для дочерних процессов

@@ -18,6 +18,9 @@ dev = [
 archive = [
     "pyarrow>=15",
 ]
+ml = [
+    "lightgbm>=4",
+]
 
 [tool.setuptools.packages.find]
 include = ["argus*"]
@@ -39,7 +42,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 
 [[tool.mypy.overrides]]
-module = ["pyarrow.*"]
+module = ["pyarrow.*", "lightgbm.*", "numpy.*"]
 ignore_missing_imports = true
 
 [tool.mypy]
