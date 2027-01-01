@@ -487,6 +487,8 @@ def main() -> int:
                     pipeline_config,
                     Decimal(str(config.get("paper_equity", 1000))),
                     account=account,
+                    storage=storage,
+                    now_ms=now_ms,
                 )
             except Exception as error:
                 errors.append({

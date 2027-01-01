@@ -342,7 +342,7 @@ function renderMain() {
   )));
 
   const signals = section(panel, "ИИ-агенты");
-  const roleNames = { analyst: "Аналитик", critic: "Критик", verifier: "Проверяющий" };
+  const roleNames = { macro: "Макро", news: "Новости", technical: "Технический", quant: "Количественный", critic: "Критик", aggregator: "Агрегатор" };
   Object.entries(roleNames).forEach(([role, name]) => {
     if (agents[role] && agents[role].summary) {
       signals.append(element("p", `${name}: ${agents[role].summary}`, "agent-note"));
@@ -356,19 +356,14 @@ function renderMain() {
     ["Обоснование", "rationale"],
   ], agents.signals || []);
 
-  const review = details(signals, "Все предложения и проверки агентов");
-  review.append(element("h3", "Аналитик"));
-  table(review, [...MARKET, ["Направление", "side"], ["Вход", "entry"],
-    ["Стоп", "stop"], ["Цель", "target"], ["Уверенность", "confidence"],
-    ["Обоснование", "rationale"]], (agents.analyst && agents.analyst.proposals) || []);
-  review.append(element("h3", "Критик"));
-  table(review, [...MARKET, ["Направление", "side"], ["Вердикт", "verdict"],
-    ["Уверенность", "confidence"], ["Замечания", (item) => (item.issues || []).join("; ")],
-    ["Комментарий", "comment"]], (agents.critic && agents.critic.reviews) || []);
-  review.append(element("h3", "Проверяющий"));
-  table(review, [...MARKET, ["Направление", "side"], ["Решение", "decision"],
-    ["Уверенность", "confidence"], ["Причины", (item) => (item.reasons || []).join("; ")]],
-  (agents.verifier && agents.verifier.decisions) || []);
+  const review = details(signals, "Отчёты агентов по контракту");
+  const reportRows = Object.entries(roleNames).flatMap(([role, name]) =>
+    (((agents[role] && agents[role].reports) || [])).map((item) => ({
+      ...item, role: name,
+    })));
+  table(review, [...MARKET, ["Агент", "role"], ["Направление", "direction"],
+    ["Неопределённость", "uncertainty"], ["Рекомендация", "recommendation"],
+    ["Риски", (item) => (item.risk_flags || []).join("; ")]], reportRows);
 
   table(section(panel, "Новости"), [
     ["Источник", "source"], ["Заголовок", "title"],

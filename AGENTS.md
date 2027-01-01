@@ -79,7 +79,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - `kill_switch.py` — kill switch (ручной/автоматические триггеры), безопасная блокировка входов, аудит
 - `notifications.py` — опциональные Telegram-уведомления без новых зависимостей и утечки токена
 - `risk.py` — детерминированный Risk Engine, `HARD_CAPS`, размер позиции
-- `agents.py` — конвейер Mozg CLI (сейчас 3 роли, цель — 6 через `LLMClient`)
+- `agents.py` — `LLMClient` (Mozg CLI, резерв GigaChat), 6 агентов (`macro`, `news`, `technical`, `quant`, `critic`, `aggregator`), контракт раздела 7, дневной лимит расходов и хранение отчётов
 - `isolation.py` — окружение агентов по белому списку и очистка секретов для дочерних процессов
 - `policy.py` — активная вселенная MVP: спот BTC/ETH/SOL, только `buy`; linear и внешние ряды заморожены
 - `paper.py` — paper trading, виртуальный портфель, месячные отчёты

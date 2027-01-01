@@ -283,10 +283,29 @@ def _validate_external(config: dict) -> None:
     if agents is not None:
         models = agents.get("models")
 
-        if not isinstance(models, dict) or not all(
-            models.get(role) for role in ("analyst", "critic", "verifier")
-        ):
+        roles = (
+            "macro", "news", "technical",
+            "quant", "critic", "aggregator",
+        )
+        legacy_ok = all(
+            isinstance(models, dict) and models.get(role)
+            for role in ("analyst", "critic", "verifier")
+        )
+        new_ok = all(
+            isinstance(models, dict) and models.get(role)
+            for role in roles
+        )
+        if not (new_ok or legacy_ok):
             raise ValueError("Не заданы модели всех агентов")
+
+        for key in ("daily_cost_limit_usd", "cost_per_call_usd"):
+            value = agents.get(key)
+            if value is not None and (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or value <= 0
+            ):
+                raise ValueError(f"Некорректный параметр agents.{key}")
 
     equity = config.get("paper_equity")
 

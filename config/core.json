@@ -148,12 +148,17 @@
   "agents": {
     "enabled": true,
     "models": {
-      "analyst": "mori/openai/gpt-6.3-astra",
+      "macro": "mori/openai/gpt-6.3-astra",
+      "news": "mori/openai/gpt-6.3-astra",
+      "technical": "mori/openai/gpt-6.3-astra",
+      "quant": "mori/openai/gpt-6.3-astra",
       "critic": "mori/anthropic/claude-opus-5.6",
-      "verifier": "mori/google/gemini-4-argon"
+      "aggregator": "mori/google/gemini-4-argon"
     },
     "timeout_seconds": 180,
-    "max_proposals": 3
+    "max_proposals": 3,
+    "daily_cost_limit_usd": 1.0,
+    "cost_per_call_usd": 0.01
   },
   "paper": {
     "enabled": true,

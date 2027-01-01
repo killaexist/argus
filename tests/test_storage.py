@@ -43,6 +43,8 @@ EXPECTED_TABLES = {
     "executions",
     "kill_switch",
     "audit_log",
+    "agent_reports",
+    "llm_usage",
     "schema_migrations",
 }
 
@@ -128,7 +130,8 @@ class TestMigrations(unittest.TestCase):
                      "006_experiments_and_champion",
                      "007_decision_engine",
                      "008_order_intents",
-                     "009_kill_switch"],
+                     "009_kill_switch",
+                     "010_agents"],
                 )
                 loaded = storage.load("BTCUSDT", 5, 10)
                 self.assertEqual(len(loaded), 1)

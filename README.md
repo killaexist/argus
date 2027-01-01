@@ -215,9 +215,11 @@ BYBIT_API_SECRET=ваш_secret
 
 - `paper_equity` — стартовый виртуальный капитал, сейчас 1000 USD.
 - `agents.enabled` — включать ли агентов.
-- `agents.models.analyst`, `critic`, `verifier` — модели Mozg CLI.
+- `agents.models.macro`, `news`, `technical`, `quant`, `critic`, `aggregator` — модели Mozg CLI для шести ролей (старые `analyst`/`critic`/`verifier` поддерживаются как fallback).
   Список доступных моделей: `mozg models`. Формат обычно
   `mori/openai/gpt-6.3-astra`.
+- `agents.daily_cost_limit_usd`, `agents.cost_per_call_usd` — дневной лимит расходов LLM и оценка стоимости вызова; расходы пишутся в `llm_usage`.
+- `agents.llm_fallback = "gigachat"` — резервный бэкенд при ошибке Mozg CLI (токен берётся из `GIGACHAT_TOKEN`, URL можно задать `GIGACHAT_URL`).
 - `agents.timeout_seconds` — таймаут одного вызова агента.
 - `agents.max_proposals` — максимум идей от Аналитика.
 

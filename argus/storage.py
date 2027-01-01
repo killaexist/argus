@@ -1559,3 +1559,102 @@ class SQLiteRepository:
             }
             for row in reversed(rows)
         ]
+
+
+    def save_agent_report(
+        self, report: dict, role: str, created_at_ms: int
+    ) -> None:
+        with self.connection:
+            self.connection.execute("""
+                INSERT INTO agent_reports (
+                    report_id, role, agent_id, agent_version,
+                    asset, market, created_at_ms, direction,
+                    uncertainty, recommendation, payload
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (report_id) DO NOTHING
+            """, (
+                report["report_id"],
+                role,
+                report["agent_id"],
+                report["agent_version"],
+                report["asset"],
+                report["market"],
+                int(created_at_ms),
+                report["direction"],
+                str(report["uncertainty"]),
+                report["recommendation"],
+                json.dumps(
+                    report, ensure_ascii=False, sort_keys=True,
+                    default=str,
+                ),
+            ))
+
+    def load_agent_reports(self, limit: int = 100) -> list[dict]:
+        rows = self.connection.execute("""
+            SELECT report_id, role, created_at_ms, payload
+            FROM agent_reports
+            ORDER BY created_at_ms DESC, id DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+        return [
+            {
+                "report_id": row[0],
+                "role": row[1],
+                "created_at_ms": row[2],
+                "payload": json.loads(row[3]),
+            }
+            for row in reversed(rows)
+        ]
+
+    def save_llm_usage(
+        self,
+        role: str,
+        model: str,
+        cost_usd: str,
+        created_at_ms: int,
+        day: str,
+        success: bool = True,
+    ) -> None:
+        with self.connection:
+            self.connection.execute("""
+                INSERT INTO llm_usage (
+                    created_at_ms, day, role, model, cost_usd, success
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (
+                int(created_at_ms),
+                day,
+                role,
+                model,
+                str(cost_usd),
+                1 if success else 0,
+            ))
+
+    def llm_cost_since(self, start_ms: int) -> Decimal:
+        rows = self.connection.execute("""
+            SELECT cost_usd FROM llm_usage
+            WHERE created_at_ms >= ?
+        """, (int(start_ms),)).fetchall()
+        return sum(
+            (Decimal(str(row[0])) for row in rows), Decimal(0)
+        )
+
+    def load_llm_usage(self, limit: int = 100) -> list[dict]:
+        rows = self.connection.execute("""
+            SELECT created_at_ms, day, role, model, cost_usd, success
+            FROM llm_usage
+            ORDER BY created_at_ms DESC, id DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+        return [
+            {
+                "created_at_ms": row[0],
+                "day": row[1],
+                "role": row[2],
+                "model": row[3],
+                "cost_usd": row[4],
+                "success": bool(row[5]),
+            }
+            for row in reversed(rows)
+        ]

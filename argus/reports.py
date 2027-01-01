@@ -280,7 +280,10 @@ def export_report(
             "",
         ])
 
-        for role in ("analyst", "critic", "verifier"):
+        for role in (
+            "macro", "news", "technical", "quant",
+            "critic", "aggregator",
+        ):
             block = agents_data.get(role)
             summary = block.get("summary") if isinstance(block, dict) else None
 
