@@ -1658,3 +1658,107 @@ class SQLiteRepository:
             }
             for row in reversed(rows)
         ]
+
+
+    def save_data_snapshot(self, record: dict) -> None:
+        with self.connection:
+            self.connection.execute("""
+                INSERT INTO data_snapshots (
+                    snapshot_id, created_at_ms, available_at_ms,
+                    symbol, category, payload
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (snapshot_id) DO NOTHING
+            """, (
+                record["snapshot_id"],
+                int(record["created_at_ms"]),
+                int(record["available_at_ms"]),
+                record["symbol"],
+                record["category"],
+                json.dumps(
+                    record.get("payload", {}),
+                    ensure_ascii=False, sort_keys=True, default=str,
+                ),
+            ))
+
+    def load_data_snapshots_until(
+        self,
+        until_ms: int,
+        symbol: str | None = None,
+        category: str | None = None,
+        limit: int = 1000,
+    ) -> list[dict]:
+        clauses = ["available_at_ms <= ?"]
+        params: list = [int(until_ms)]
+
+        if symbol is not None:
+            clauses.append("symbol = ?")
+            params.append(symbol)
+
+        if category is not None:
+            clauses.append("category = ?")
+            params.append(category)
+
+        params.append(int(limit))
+        rows = self.connection.execute(f"""
+            SELECT
+                snapshot_id, created_at_ms, available_at_ms,
+                symbol, category, payload
+            FROM data_snapshots
+            WHERE {' AND '.join(clauses)}
+            ORDER BY available_at_ms DESC, created_at_ms DESC,
+                     snapshot_id DESC
+            LIMIT ?
+        """, params).fetchall()
+        return [
+            {
+                "snapshot_id": row[0],
+                "created_at_ms": row[1],
+                "available_at_ms": row[2],
+                "symbol": row[3],
+                "category": row[4],
+                "payload": json.loads(row[5]),
+            }
+            for row in reversed(rows)
+        ]
+
+    def save_model_version(self, record: dict) -> None:
+        with self.connection:
+            self.connection.execute("""
+                INSERT INTO model_versions (
+                    model_name, version, created_at_ms,
+                    parameters, metrics
+                )
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (model_name, version) DO NOTHING
+            """, (
+                record["model_name"],
+                record["version"],
+                int(record["created_at_ms"]),
+                json.dumps(
+                    record.get("parameters", {}),
+                    ensure_ascii=False, sort_keys=True, default=str,
+                ),
+                json.dumps(
+                    record.get("metrics", {}),
+                    ensure_ascii=False, sort_keys=True, default=str,
+                ),
+            ))
+
+    def load_model_versions(self, limit: int = 100) -> list[dict]:
+        rows = self.connection.execute("""
+            SELECT model_name, version, created_at_ms, parameters, metrics
+            FROM model_versions
+            ORDER BY created_at_ms DESC, id DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+        return [
+            {
+                "model_name": row[0],
+                "version": row[1],
+                "created_at_ms": row[2],
+                "parameters": json.loads(row[3]),
+                "metrics": json.loads(row[4]),
+            }
+            for row in reversed(rows)
+        ]

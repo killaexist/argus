@@ -244,6 +244,7 @@ BYBIT_API_SECRET=ваш_secret
 - `argus/decision.py` — объяснимое решение (`BUY/SELL/HOLD/REDUCE/EXIT/WAIT/NO_TRADE`), EV/нижняя оценка EV, проверка свежести данных (10 с) и риск-лимитов, отчёт «за/против» и сохранение в `trade_decisions`/`risk_checks`.
 - `argus/intents.py` — `order_intents` с уникальным `intent_id` и `executions`: повторная обработка сигнала не создаёт дубликат; paper и testnet перепроверяют риск перед исполнением (`risk_checks`, стадия `preexecute`).
 - `argus/kill_switch.py` — ручной и автоматический kill switch (убытки, потеря связи, расхождение позиций, повреждение данных); новые входы блокируются, аудит пишется в `audit_log`. CLI: `python3 -m argus.maintenance kill-switch [--action status|enable|disable] [--reason manual] [--actor owner] [--confirm CONFIRM]`.
+- `argus/memory.py` — снимки данных (`data_snapshots`), версии моделей (`model_versions`) и `similar_cases` — поиск похожих случаев по числовым признакам только среди записей с `available_at_ms <= as_of_ms` (без pgvector; векторный индекс — по решению владельца).
 - Уведомления: опциональный блок `notifications.telegram` (`enabled`, `chat_id`, `token_env` по умолчанию `TELEGRAM_BOT_TOKEN`); токен берётся из окружения и не пишется в логи/аудит. По умолчанию уведомления выключены.
 
 ### Состояние в панели

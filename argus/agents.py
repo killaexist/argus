@@ -11,6 +11,10 @@ from typing import Any
 from urllib import request
 
 from .isolation import agent_environment
+from .memory import (
+    record_default_model_versions,
+    record_snapshot,
+)
 from .policy import is_active
 from .reports import serialize_external
 from .risk import (
@@ -714,6 +718,18 @@ def run_pipeline(
     )
     budget = DailyBudget(storage, config, now)
     active_results = _active_results(results)
+    if storage is not None:
+        for item in active_results:
+            record_snapshot(
+                storage,
+                {"features": item.get("features", {})},
+                now,
+                item["symbol"],
+                item["category"],
+            )
+        record_default_model_versions(
+            storage, now, agent_models=models
+        )
     allowed = {
         (item["symbol"], item["category"])
         for item in active_results
@@ -831,4 +847,3 @@ def run_pipeline(
     pipeline["signals"] = signals
     pipeline["budget"] = budget.report()
     return pipeline
-
