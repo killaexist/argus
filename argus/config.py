@@ -2,6 +2,7 @@
 
 import json
 
+from datetime import datetime
 from pathlib import Path
 
 from .domain import MARKET_CATEGORIES
@@ -121,6 +122,65 @@ def _validate_external(config: dict) -> None:
 
             if not isinstance(source, str) or not source:
                 raise ValueError("Некорректный источник объявлений Bybit")
+
+    macro = config.get("macro")
+
+    if macro is not None:
+        if not isinstance(macro, dict):
+            raise ValueError("macro должен быть объектом")
+
+        enabled = macro.get("enabled", False)
+
+        if not isinstance(enabled, bool):
+            raise ValueError("macro.enabled должен быть true или false")
+
+        if macro.get("provider") != "fred":
+            raise ValueError("Поддерживается только макроисточник FRED")
+
+        series = macro.get("series")
+
+        if not isinstance(series, list) or not series:
+            raise ValueError("macro.series должен быть непустым списком")
+
+        seen = set()
+
+        for entry in series:
+            if not isinstance(entry, dict):
+                raise ValueError("Некорректный ряд FRED")
+
+            raw_id = entry.get("id")
+            raw_category = entry.get("category")
+
+            if (
+                not isinstance(raw_id, str)
+                or not raw_id.strip()
+                or not isinstance(raw_category, str)
+                or not raw_category.strip()
+            ):
+                raise ValueError("Некорректный ряд FRED")
+
+            series_id = raw_id.strip()
+
+            if series_id in seen:
+                raise ValueError(f"Дублируется ряд FRED: {series_id}")
+
+            seen.add(series_id)
+
+        for name in (
+            "observation_start", "realtime_start", "realtime_end"
+        ):
+            value = macro.get(name, "")
+
+            if not isinstance(value, str):
+                raise ValueError(f"macro.{name} должен быть строкой")
+
+            if value:
+                try:
+                    datetime.strptime(value, "%Y-%m-%d")
+                except ValueError as error:
+                    raise ValueError(
+                        f"macro.{name} должен быть в формате YYYY-MM-DD"
+                    ) from error
 
     currencies = config.get("currencies")
 

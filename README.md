@@ -234,6 +234,7 @@ BYBIT_API_SECRET=ваш_secret
 
 - `news.feeds` — RSS/Atom-источники (СМИ, SEC, CFTC, ФРС), `limit_per_feed`, `report_limit`.
 - `news.bybit_announcements` — объявления Bybit через официальный публичный API (`enabled`, `locale`, `limit`).
+- `macro` — ряды FRED (`DFF`, `CPIAUCSL`, `PCEPI`, `PAYEMS`, `DGS10`), `observation_start`, `realtime_start`, `realtime_end`. Ключ `FRED_API_KEY` — в `.env` (см. `.env.example`); сохраняются все пересмотры (vintages).
 - `currencies.base`, `currencies.quotes` — базовая валюта и список котировок.
 - `indices.symbols` — тикеры индексов CNBC (`.SPX`, `.IXIC`, `.DJI`).
 

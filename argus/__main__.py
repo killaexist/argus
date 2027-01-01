@@ -138,6 +138,52 @@ def collect_external(args, config, storage, collector, errors):
                 file=sys.stderr,
             )
 
+    macro_config = config.get("macro", {})
+
+    if not args.offline and macro_config.get("enabled"):
+        series_entries = macro_config.get("series", [])
+        series_ids = [
+            str(entry["id"]).strip()
+            for entry in series_entries
+            if isinstance(entry, dict) and entry.get("id")
+        ]
+        categories = {
+            str(entry["id"]).strip(): str(
+                entry.get("category", "macro")
+            )
+            for entry in series_entries
+            if isinstance(entry, dict) and entry.get("id")
+        }
+
+        if series_ids:
+            try:
+                items = collector.fetch_fred_vintages(
+                    series_ids=series_ids,
+                    observation_start=macro_config.get(
+                        "observation_start", "2015-01-01"
+                    ),
+                    realtime_start=macro_config.get(
+                        "realtime_start", "1776-07-04"
+                    ),
+                    realtime_end=macro_config.get(
+                        "realtime_end", "9999-12-31"
+                    ),
+                    categories=categories,
+                    now_ms=now_ms,
+                )
+                storage.save_macro_observations(items)
+
+            except Exception as error:
+                errors.append({
+                    "category": "external",
+                    "symbol": "macro:fred",
+                    "error": str(error),
+                })
+                print(
+                    f"[ERROR] external macro:fred: {error}",
+                    file=sys.stderr,
+                )
+
     currency_config = config.get("currencies", {})
     base = currency_config.get("base")
     quotes = currency_config.get("quotes", [])

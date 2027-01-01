@@ -2,18 +2,20 @@
 
 import html
 import json
+import os
 import re
 import time
 import xml.etree.ElementTree as ET
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from .domain import CurrencyRate, MarketIndex, NewsItem
+from .bybit_auth import load_env
+from .domain import CurrencyRate, MacroObservation, MarketIndex, NewsItem
 
 
 USER_AGENT = "ARGUS-Core/0.7.0"
@@ -23,6 +25,12 @@ CNBC_QUOTE_URL = (
 )
 EXCHANGE_RATE_URL = "https://open.er-api.com/v6/latest"
 BYBIT_ANNOUNCEMENTS_URL = "https://api.bybit.com/v5/announcements/index"
+FRED_OBSERVATIONS_URL = (
+    "https://api.stlouisfed.org/fred/series/observations"
+)
+FRED_VINTAGE_DATES_URL = (
+    "https://api.stlouisfed.org/fred/series/vintagedates"
+)
 
 
 def fetch_text(url: str, timeout: int = 12) -> str:
@@ -272,6 +280,206 @@ class ExternalCollector:
                 summary=clean_text(description or title),
                 published_at_ms=published,
                 fetched_at_ms=fetched_at_ms,
+            )
+            item.validate()
+            items.append(item)
+
+        return items
+
+    @staticmethod
+    def _fred_json(url: str, params: dict, api_key: str) -> dict:
+        query = urlencode({
+            **params,
+            "api_key": api_key,
+            "file_type": "json",
+        })
+
+        try:
+            return fetch_json(f"{url}?{query}")
+        except Exception as error:
+            message = str(error).replace(api_key, "***")
+            raise RuntimeError(f"Ошибка FRED: {message}") from None
+
+    def fetch_fred_vintage_dates(
+        self,
+        series_id: str,
+        api_key: str,
+        realtime_start: str,
+        realtime_end: str,
+    ) -> list[str]:
+        dates: list[str] = []
+        offset = 0
+
+        while True:
+            payload = self._fred_json(
+                FRED_VINTAGE_DATES_URL,
+                {
+                    "series_id": series_id,
+                    "realtime_start": realtime_start,
+                    "realtime_end": realtime_end,
+                    "limit": 1000,
+                    "offset": offset,
+                    "sort_order": "asc",
+                },
+                api_key,
+            )
+            rows = payload.get("vintage_dates")
+
+            if not isinstance(rows, list):
+                raise RuntimeError(
+                    f"Некорректные даты винтажей FRED: {series_id}"
+                )
+
+            batch = [
+                str(row).strip()
+                for row in rows
+                if str(row).strip()
+            ]
+            dates.extend(batch)
+
+            try:
+                total = int(payload.get("count") or 0)
+            except (TypeError, ValueError):
+                total = 0
+
+            if not batch or len(dates) >= total:
+                return dates
+
+            offset += len(batch)
+
+    def fetch_fred_vintages(
+        self,
+        series_ids: list[str],
+        observation_start: str = "2015-01-01",
+        realtime_start: str = "1776-07-04",
+        realtime_end: str = "9999-12-31",
+        categories: dict[str, str] | None = None,
+        api_key: str | None = None,
+        env_path: str = ".env",
+        now_ms: int | None = None,
+        chunk_size: int = 1000,
+    ) -> list[MacroObservation]:
+        if api_key is None:
+            api_key = (
+                os.environ.get("FRED_API_KEY")
+                or load_env(env_path, export=False).get("FRED_API_KEY", "")
+            )
+
+        if not api_key:
+            raise RuntimeError("Не задан FRED_API_KEY")
+
+        if chunk_size <= 0:
+            raise ValueError("Размер окна винтажей должен быть положительным")
+
+        fetched_at_ms = now_ms if now_ms is not None else int(
+            time.time() * 1000
+        )
+        categories = categories or {}
+        items: list[MacroObservation] = []
+        vintage_start = realtime_start
+
+        if observation_start and observation_start > vintage_start:
+            vintage_start = observation_start
+
+        for series_id in series_ids:
+            vintage_dates = self.fetch_fred_vintage_dates(
+                series_id, api_key, vintage_start, realtime_end
+            )
+
+            for index in range(0, len(vintage_dates), chunk_size):
+                chunk = vintage_dates[index:index + chunk_size]
+                window_start = chunk[0]
+
+                if index + chunk_size < len(vintage_dates):
+                    next_start = date.fromisoformat(
+                        vintage_dates[index + chunk_size]
+                    )
+                    window_end = (
+                        next_start - timedelta(days=1)
+                    ).isoformat()
+                else:
+                    window_end = realtime_end
+
+                payload = self._fred_json(
+                    FRED_OBSERVATIONS_URL,
+                    {
+                        "series_id": series_id,
+                        "observation_start": observation_start,
+                        "realtime_start": window_start,
+                        "realtime_end": window_end,
+                        "limit": 100_000,
+                        "sort_order": "asc",
+                    },
+                    api_key,
+                )
+                items.extend(self.parse_fred_vintages(
+                    payload,
+                    series_id,
+                    fetched_at_ms,
+                    categories.get(series_id, "macro"),
+                ))
+
+        return items
+
+    @staticmethod
+    def parse_fred_vintages(
+        payload: dict,
+        series_id: str,
+        fetched_at_ms: int,
+        category: str = "macro",
+    ) -> list[MacroObservation]:
+        rows = payload.get("observations")
+
+        if not isinstance(rows, list):
+            raise RuntimeError("Некорректный ответ FRED")
+
+        items = []
+
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+
+            date = str(row.get("date") or "").strip()
+            realtime_start = str(row.get("realtime_start") or "").strip()
+            realtime_end = str(row.get("realtime_end") or "").strip()
+            raw_value = str(row.get("value") or "").strip()
+
+            if (
+                not date
+                or not realtime_start
+                or not realtime_end
+                or not raw_value
+                or raw_value == "."
+            ):
+                continue
+
+            try:
+                value = Decimal(raw_value)
+                occurred = int(
+                    datetime.strptime(date, "%Y-%m-%d")
+                    .replace(tzinfo=UTC)
+                    .timestamp() * 1000
+                )
+                available = int(
+                    datetime.strptime(realtime_start, "%Y-%m-%d")
+                    .replace(tzinfo=UTC)
+                    .timestamp() * 1000
+                )
+            except (ValueError, ArithmeticError):
+                continue
+
+            item = MacroObservation(
+                series_id=series_id,
+                category=category,
+                observation_date=date,
+                realtime_start=realtime_start,
+                realtime_end=realtime_end,
+                value=value,
+                source="fred",
+                occurred_at_ms=occurred,
+                published_at_ms=available,
+                received_at_ms=fetched_at_ms,
+                available_at_ms=available,
             )
             item.validate()
             items.append(item)

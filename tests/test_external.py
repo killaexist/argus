@@ -7,7 +7,12 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 
-from argus.domain import CurrencyRate, MarketIndex, NewsItem
+from argus.domain import (
+    CurrencyRate,
+    MacroObservation,
+    MarketIndex,
+    NewsItem,
+)
 from argus.external import ExternalCollector
 from argus.reports import export_report
 from argus.storage import SQLiteRepository
@@ -67,6 +72,31 @@ BYBIT_ANNOUNCEMENTS_SAMPLE = {
         }],
         "total": 2,
     },
+}
+
+FRED_SAMPLE = {
+    "realtime_start": "2020-01-01",
+    "realtime_end": "2021-12-31",
+    "observations": [
+        {
+            "realtime_start": "2020-03-06",
+            "realtime_end": "2020-04-02",
+            "date": "2020-01-01",
+            "value": "152186",
+        },
+        {
+            "realtime_start": "2020-04-03",
+            "realtime_end": "2021-02-04",
+            "date": "2020-01-01",
+            "value": "152212",
+        },
+        {
+            "realtime_start": "2020-04-03",
+            "realtime_end": "2020-05-07",
+            "date": "2020-02-01",
+            "value": ".",
+        },
+    ],
 }
 
 CNBC_SAMPLE = {
@@ -195,6 +225,124 @@ class TestExternalParsing(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_config(config)
 
+    def test_fred_vintages(self):
+        items = ExternalCollector.parse_fred_vintages(
+            FRED_SAMPLE,
+            "PAYEMS",
+            5000,
+            category="employment",
+        )
+
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0].value, Decimal("152186"))
+        self.assertEqual(items[1].value, Decimal("152212"))
+        self.assertEqual(items[0].realtime_start, "2020-03-06")
+        self.assertEqual(items[1].realtime_start, "2020-04-03")
+        self.assertEqual(items[0].category, "employment")
+        self.assertEqual(items[0].received_at_ms, 5000)
+        self.assertEqual(items[0].occurred_at_ms, 1577836800000)
+        self.assertEqual(items[0].available_at_ms, 1583452800000)
+        self.assertEqual(items[0].published_at_ms, 1583452800000)
+
+    def test_fred_fetch_splits_vintage_windows(self):
+        from unittest.mock import patch
+        from urllib.parse import parse_qs, urlsplit
+
+        observations_calls = []
+
+        def fake_fetch_json(url):
+            query = parse_qs(urlsplit(url).query)
+
+            if "vintagedates" in url:
+                return {
+                    "count": 3,
+                    "vintage_dates": [
+                        "2020-01-01", "2020-01-02", "2020-01-03"
+                    ],
+                }
+
+            observations_calls.append(query)
+            return {
+                "observations": [{
+                    "date": "2020-01-01",
+                    "realtime_start": query["realtime_start"][0],
+                    "realtime_end": query["realtime_end"][0],
+                    "value": "1.5",
+                }]
+            }
+
+        with patch("argus.external.fetch_json", fake_fetch_json):
+            items = ExternalCollector().fetch_fred_vintages(
+                ["DFF"],
+                observation_start="2020-01-01",
+                realtime_end="9999-12-31",
+                api_key="test-key",
+                now_ms=1000,
+                chunk_size=2,
+            )
+
+        self.assertEqual(len(observations_calls), 2)
+        self.assertEqual(
+            observations_calls[0]["realtime_start"], ["2020-01-01"]
+        )
+        self.assertEqual(
+            observations_calls[0]["realtime_end"], ["2020-01-02"]
+        )
+        self.assertEqual(
+            observations_calls[1]["realtime_start"], ["2020-01-03"]
+        )
+        self.assertEqual(
+            observations_calls[1]["realtime_end"], ["9999-12-31"]
+        )
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0].category, "macro")
+
+    def test_fred_invalid(self):
+        with self.assertRaises(RuntimeError):
+            ExternalCollector.parse_fred_vintages(
+                {"observations": "bad"}, "DFF", 1000
+            )
+
+        with self.assertRaises(RuntimeError):
+            ExternalCollector().fetch_fred_vintages(
+                ["DFF"], api_key=""
+            )
+
+    def test_macro_observation_validation(self):
+        item = MacroObservation(
+            "DFF", "rate", "2020-01-01", "2020-01-02",
+            "2020-01-03", Decimal("1.5"),
+        )
+        item.validate()
+
+        with self.assertRaises(ValueError):
+            MacroObservation(
+                "DFF", "rate", "2020-01-01", "2020-01-03",
+                "2020-01-02", Decimal("1.5"),
+            ).validate()
+
+    def test_config_rejects_bad_macro(self):
+        from argus.config import validate_config
+
+        config = {
+            "trading_mode": "paper",
+            "live_execution": False,
+            "max_leverage": 1,
+            "markets": {"spot": ["BTCUSDT"]},
+            "candle_limit": 200,
+            "macro": {
+                "enabled": True,
+                "provider": "fred",
+                "series": [
+                    {"id": "DFF", "category": "rate"},
+                    {"id": "DFF", "category": "rate"},
+                ],
+            },
+        }
+
+        with self.assertRaises(ValueError):
+            validate_config(config)
+
     def test_cnbc(self):
         item = ExternalCollector.parse_cnbc(
             CNBC_SAMPLE, ".SPX", 1000
@@ -241,6 +389,28 @@ class TestExternalStorage(unittest.TestCase):
     def tearDown(self):
         self.storage.close()
         self.temp.cleanup()
+
+    def test_macro_vintages_preserved(self):
+        first = MacroObservation(
+            "PAYEMS", "employment", "2020-01-01",
+            "2020-03-06", "2020-04-02", Decimal("152186"),
+            received_at_ms=5000,
+        )
+        revised = MacroObservation(
+            "PAYEMS", "employment", "2020-01-01",
+            "2020-04-03", "2021-02-04", Decimal("152212"),
+            received_at_ms=5000,
+        )
+
+        self.storage.save_macro_observations([first, revised])
+        self.storage.save_macro_observations([first])
+        loaded = self.storage.load_macro_observations("PAYEMS", 10)
+
+        self.assertEqual(len(loaded), 2)
+        self.assertEqual(loaded[0].value, Decimal("152186"))
+        self.assertEqual(loaded[1].value, Decimal("152212"))
+        self.assertEqual(loaded[0].received_at_ms, 5000)
+        self.assertEqual(loaded[1].realtime_start, "2020-04-03")
 
     def test_news_deduplication_and_order(self):
         first = NewsItem("src", "Old", "https://e/1", "", 100, 200)

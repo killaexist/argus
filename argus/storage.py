@@ -11,6 +11,7 @@ from .domain import (
     Candle,
     CurrencyRate,
     FundingRate,
+    MacroObservation,
     MarketIndex,
     NewsItem,
     OpenInterest,
@@ -748,3 +749,79 @@ class SQLiteRepository:
 
     def close(self) -> None:
         self.connection.close()
+
+
+    def save_macro_observations(
+        self, items: list[MacroObservation]
+    ) -> None:
+
+        for item in items:
+            item.validate()
+
+        with self.connection:
+            self.connection.executemany("""
+                INSERT INTO macro_vintages (
+                    series_id, category, observation_date,
+                    realtime_start, realtime_end, value, source,
+                    occurred_at_ms, published_at_ms,
+                    received_at_ms, available_at_ms
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (
+                    series_id, observation_date,
+                    realtime_start, realtime_end
+                ) DO NOTHING
+            """, [
+                (
+                    i.series_id,
+                    i.category,
+                    i.observation_date,
+                    i.realtime_start,
+                    i.realtime_end,
+                    str(i.value),
+                    i.source,
+                    i.occurred_at_ms,
+                    i.published_at_ms,
+                    i.received_at_ms,
+                    i.available_at_ms,
+                )
+                for i in items
+            ])
+
+    def load_macro_observations(
+        self, series_id: str, limit: int = 100
+    ) -> list[MacroObservation]:
+
+        rows = self.connection.execute("""
+            SELECT
+                series_id, category, observation_date,
+                realtime_start, realtime_end, value, source,
+                occurred_at_ms, published_at_ms,
+                received_at_ms, available_at_ms
+            FROM macro_vintages
+            WHERE series_id = ?
+            ORDER BY observation_date DESC, realtime_start DESC
+            LIMIT ?
+        """, (series_id, limit)).fetchall()
+
+        return [
+            MacroObservation(
+                series_id=row[0],
+                category=row[1],
+                observation_date=row[2],
+                realtime_start=row[3],
+                realtime_end=row[4],
+                value=Decimal(row[5]),
+                source=row[6],
+                occurred_at_ms=row[7],
+                published_at_ms=row[8],
+                received_at_ms=row[9],
+                available_at_ms=row[10],
+            )
+            for row in reversed(rows)
+        ]
+
+    def count_macro_observations(self) -> int:
+        return self.connection.execute(
+            "SELECT COUNT(*) FROM macro_vintages"
+        ).fetchone()[0]

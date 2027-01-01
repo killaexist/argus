@@ -1,6 +1,7 @@
 """Общие структуры рыночных данных."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 
 
@@ -388,5 +389,68 @@ class Ticker:
 
         if self.timestamp_ms < 0:
             raise ValueError("Некорректное время тикера")
+
+        _validate_times(self)
+
+
+def _date_ms(value: str) -> int:
+    moment = datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=UTC)
+    return int(moment.timestamp() * 1000)
+
+
+@dataclass(frozen=True, slots=True)
+class MacroObservation:
+    series_id: str
+    category: str
+    observation_date: str
+    realtime_start: str
+    realtime_end: str
+    value: Decimal
+    source: str = "fred"
+    occurred_at_ms: int = -1
+    published_at_ms: int = -1
+    received_at_ms: int = -1
+    available_at_ms: int = -1
+
+    def __post_init__(self) -> None:
+        try:
+            occurred = _date_ms(self.observation_date)
+            available = _date_ms(self.realtime_start)
+        except ValueError:
+            occurred = -1
+            available = -1
+
+        for name, fallback in (
+            ("occurred_at_ms", occurred),
+            ("published_at_ms", available),
+            ("received_at_ms", available),
+            ("available_at_ms", available),
+        ):
+            if getattr(self, name) < 0:
+                object.__setattr__(self, name, fallback)
+
+    def validate(self) -> None:
+        if (
+            not self.series_id
+            or not self.category
+            or not self.source
+            or not self.observation_date
+            or not self.realtime_start
+            or not self.realtime_end
+        ):
+            raise ValueError("Некорректное макронаблюдение")
+
+        try:
+            _date_ms(self.observation_date)
+            start = _date_ms(self.realtime_start)
+            end = _date_ms(self.realtime_end)
+        except ValueError as error:
+            raise ValueError("Некорректная дата макронаблюдения") from error
+
+        if start > end:
+            raise ValueError("Некорректный интервал винтажа")
+
+        if not self.value.is_finite():
+            raise ValueError("Некорректное значение макронаблюдения")
 
         _validate_times(self)

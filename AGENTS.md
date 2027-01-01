@@ -57,7 +57,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 
 - `bybit.py` — публичное API Bybit (kline, funding, open interest, сделки, стакан, тикеры)
 - `websocket.py`, `stream.py`, `orderbook.py` — потоковый сбор по WebSocket с REST-догрузкой пропусков и локальный стакан
-- `external.py` — RSS-новости, курсы валют, фондовые индексы
+- `external.py` — RSS/Atom-новости и объявления Bybit, FRED с vintages, курсы валют, фондовые индексы
 - `domain.py` — dataclass-модели и их валидация
 - `storage.py` — SQLite-репозиторий; схема в версионированных миграциях `migrations/` (`migrations.py`)
 - `analytics.py`, `indicators.py` — метрики, RSI, ATR, EMA, тренд по таймфреймам

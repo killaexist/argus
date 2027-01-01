@@ -51,6 +51,40 @@
     "limit_per_feed": 10,
     "report_limit": 10
   },
+  "macro": {
+    "enabled": true,
+    "provider": "fred",
+    "series": [
+      {
+        "id": "DFF",
+        "category": "rate",
+        "title": "Effective Federal Funds Rate"
+      },
+      {
+        "id": "CPIAUCSL",
+        "category": "cpi",
+        "title": "Consumer Price Index"
+      },
+      {
+        "id": "PCEPI",
+        "category": "pce",
+        "title": "PCE Price Index"
+      },
+      {
+        "id": "PAYEMS",
+        "category": "employment",
+        "title": "Nonfarm Payrolls"
+      },
+      {
+        "id": "DGS10",
+        "category": "yields",
+        "title": "10-Year Treasury Yield"
+      }
+    ],
+    "observation_start": "2015-01-01",
+    "realtime_start": "1776-07-04",
+    "realtime_end": "9999-12-31"
+  },
   "currencies": {
     "base": "USD",
     "quotes": [
