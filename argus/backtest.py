@@ -500,3 +500,161 @@ def run_backtest(
             "max_participation_rate": str(max_participation),
         },
     }
+
+
+def _active_timelines(candles_by_key: dict) -> dict:
+    active = {
+        key: sorted(candles, key=lambda candle: candle.timestamp_ms)
+        for key, candles in candles_by_key.items()
+        if len(key) == 2 and is_active(key[0], key[1]) and candles
+    }
+    return active
+
+
+def _all_times(timelines: dict) -> list[int]:
+    return sorted({
+        candle.timestamp_ms
+        for candles in timelines.values()
+        for candle in candles
+    })
+
+
+def run_walk_forward(
+    candles_by_key: dict,
+    config: dict,
+    initial_equity: Decimal,
+    train_bars: int | None = None,
+    test_bars: int | None = None,
+    step_bars: int | None = None,
+) -> dict:
+    backtest_config = config.get("backtest", {})
+    train_bars = int(
+        train_bars
+        if train_bars is not None
+        else backtest_config.get("walk_forward_train_bars", 60)
+    )
+    test_bars = int(
+        test_bars
+        if test_bars is not None
+        else backtest_config.get("walk_forward_test_bars", 30)
+    )
+    step_bars = int(step_bars if step_bars is not None else test_bars)
+
+    if train_bars <= 0 or test_bars <= 0 or step_bars <= 0:
+        raise ValueError("Окна walk-forward должны быть положительными")
+
+    timelines = _active_timelines(candles_by_key)
+    times = _all_times(timelines)
+    min_samples = int(backtest_config.get("min_calibration_samples", 10))
+    folds: list[dict] = []
+    all_trades: list[dict] = []
+
+    if len(times) >= train_bars + test_bars:
+        for fold_start in range(
+            0, len(times) - train_bars - test_bars + 1, step_bars
+        ):
+            test_start_index = fold_start + train_bars
+            test_end_index = test_start_index + test_bars
+            test_start_ms = times[test_start_index]
+            test_end_ms = times[test_end_index - 1]
+            sliced = {
+                key: [
+                    candle for candle in candles
+                    if candle.timestamp_ms <= test_end_ms
+                ]
+                for key, candles in timelines.items()
+            }
+            result = run_backtest(
+                sliced,
+                config,
+                initial_equity,
+                trade_start_ms=test_start_ms,
+            )
+            folds.append({
+                "fold": len(folds),
+                "train_start_ms": times[fold_start],
+                "test_start_ms": test_start_ms,
+                "test_end_ms": test_end_ms,
+                "summary": result["summary"],
+                "trades": result["trades"],
+            })
+            all_trades.extend(result["trades"])
+
+    all_trades.sort(key=lambda item: item["opened_at_ms"])
+    first_interval = (
+        next(iter(timelines.values()))[0].interval
+        if timelines else None
+    )
+    return {
+        "folds": folds,
+        "summary": summarize_trades(all_trades, initial_equity),
+        "monthly": monthly_breakdown(all_trades, initial_equity),
+        "calibration": calibration(all_trades, min_samples),
+        "trades": all_trades,
+        "interval_minutes": first_interval,
+        "symbols": sorted(
+            f"{category}:{symbol}"
+            for symbol, category in timelines
+        ),
+        "config": {
+            "train_bars": train_bars,
+            "test_bars": test_bars,
+            "step_bars": step_bars,
+        },
+    }
+
+
+def run_holdout(
+    candles_by_key: dict,
+    config: dict,
+    initial_equity: Decimal,
+    holdout_ratio: float | None = None,
+) -> dict:
+    backtest_config = config.get("backtest", {})
+    ratio = float(
+        holdout_ratio
+        if holdout_ratio is not None
+        else backtest_config.get("holdout_ratio", 0.2)
+    )
+
+    if not 0.0 < ratio < 1.0:
+        raise ValueError("Доля holdout должна быть между 0 и 1")
+
+    timelines = _active_timelines(candles_by_key)
+    times = _all_times(timelines)
+
+    if len(times) < 2:
+        raise ValueError("Слишком мало данных для holdout")
+
+    split_index = int(len(times) * (1.0 - ratio))
+    split_index = min(len(times) - 1, max(1, split_index))
+    test_start_ms = times[split_index]
+    train_end_ms = times[split_index - 1]
+    test_end_ms = times[-1]
+    sliced = {
+        key: [
+            candle for candle in candles
+            if candle.timestamp_ms <= test_end_ms
+        ]
+        for key, candles in timelines.items()
+    }
+    result = run_backtest(
+        sliced,
+        config,
+        initial_equity,
+        trade_start_ms=test_start_ms,
+    )
+    return {
+        "summary": result["summary"],
+        "monthly": result["monthly"],
+        "calibration": result["calibration"],
+        "trades": result["trades"],
+        "interval_minutes": result["interval_minutes"],
+        "symbols": result["symbols"],
+        "split": {
+            "holdout_ratio": ratio,
+            "train_end_ms": train_end_ms,
+            "test_start_ms": test_start_ms,
+            "test_end_ms": test_end_ms,
+        },
+    }

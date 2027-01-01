@@ -16,6 +16,10 @@ from .bybit import BybitCollector
 from .bybit_auth import BybitTestnetClient
 from .config import load_config
 from .execution import execute_signals, testnet_status
+from .experiments import (
+    register_backtest_experiment,
+    register_failed_experiment,
+)
 from .external import ExternalCollector
 from .indicators import build_features
 from .logs import configure_logging, log_event
@@ -501,6 +505,7 @@ def main() -> int:
 
         backtest = None
         backtest_config = config.get("backtest", {})
+        backtest_strategy = "trend_rules"
 
         if backtest_config.get("enabled", True):
             try:
@@ -529,6 +534,23 @@ def main() -> int:
                     config,
                     Decimal(str(config.get("paper_equity", 1000))),
                 )
+                try:
+                    register_backtest_experiment(
+                        storage,
+                        candles_by_key,
+                        backtest,
+                        config,
+                        strategy=backtest_strategy,
+                    )
+                except Exception as error:
+                    errors.append({
+                        "category": "experiments",
+                        "symbol": "register",
+                        "error": str(error),
+                    })
+                    print(
+                        f"[ERROR] experiments: {error}", file=sys.stderr
+                    )
             except Exception as error:
                 errors.append({
                     "category": "backtest",
@@ -536,6 +558,20 @@ def main() -> int:
                     "error": str(error),
                 })
                 print(f"[ERROR] backtest: {error}", file=sys.stderr)
+
+                try:
+                    register_failed_experiment(
+                        storage,
+                        config,
+                        error,
+                        strategy=backtest_strategy,
+                    )
+                except Exception as registry_error:
+                    errors.append({
+                        "category": "experiments",
+                        "symbol": "register_failed",
+                        "error": str(registry_error),
+                    })
 
         testnet_executions = []
 

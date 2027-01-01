@@ -229,6 +229,13 @@ BYBIT_API_SECRET=ваш_secret
 - `backtest.min_history` — минимум свечей для запуска.
 - `backtest.horizon_days` — горизонт сделки, допустимо 1–14 дней.
 - `backtest.funding_rate` — оценка funding для linear в бэктесте.
+- `backtest.spread_bps`, `execution_delay_bars`, `max_participation_rate`, `walk_forward_train_bars`, `walk_forward_test_bars` — спред, задержка исполнения, доля объёма свечи и окна walk-forward.
+
+### Лаборатория стратегий
+
+- `argus/benchmarks.py` — бенчмарки `no_trade`, `buy_and_hold`, `simple_strategy`, `no_ai` и рейтинг по итоговому капиталу.
+- `argus/experiments.py` — регистрация всех запусков бэктеста в таблице `experiments` (включая неудачные) с версиями кода, данных и конфига; `multiple_testing_correction` считает поправку Bonferroni.
+- `argus/champion.py` — предложения challenger (`challenger_proposals`) и смена чемпиона (`strategy_state`) только при улучшении метрики и подтверждении владельца `CONFIRM`.
 
 ### Состояние в панели
 - Раздел «Состояние коллекторов и качество данных» показывает health-check (БД, диск, бэкапы), свежесть свечей, сделок, стакана, тикеров, новостей и FRED, профили источников, пропуски и выбросы.

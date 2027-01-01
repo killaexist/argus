@@ -76,7 +76,10 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - `isolation.py` — окружение агентов по белому списку и очистка секретов для дочерних процессов
 - `policy.py` — активная вселенная MVP: спот BTC/ETH/SOL, только `buy`; linear и внешние ряды заморожены
 - `paper.py` — paper trading, виртуальный портфель, месячные отчёты
-- `backtest.py`, `performance.py` — бэктест, метрики, калибровка уверенности
+- `backtest.py`, `performance.py` — бэктест, walk-forward/holdout, Monte Carlo, стресс-тесты, EV, метрики и калибровка уверенности
+- `benchmarks.py` — сравнение стратегий с no-trade, Buy & Hold, простой стратегией и вариантом без ИИ
+- `experiments.py` — реестр экспериментов (включая неудачные), фингерпринты данных/конфига, поправка на множественное тестирование
+- `champion.py` — Champion/Challenger с подтверждением владельца (`CONFIRM`)
 - `reports.py` — отчёты JSON/Markdown в `reports/`
 - `quality.py` — проверки пропусков/выбросов/устаревания, профили источников и кластеры перепечаток
 - `config.py` — загрузка и защитная проверка `config/core.json`

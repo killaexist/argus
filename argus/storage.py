@@ -974,3 +974,187 @@ class SQLiteRepository:
             (series_id,),
         ).fetchone()
         return None if row is None or row[0] is None else int(row[0])
+
+
+    def save_experiment(self, record: dict) -> None:
+        with self.connection:
+            self.connection.execute("""
+                INSERT INTO experiments (
+                    experiment_id, created_at_ms, strategy, status,
+                    code_version, data_version, config_hash,
+                    parameters, metrics, error
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (experiment_id) DO NOTHING
+            """, (
+                record["experiment_id"],
+                int(record["created_at_ms"]),
+                record["strategy"],
+                record["status"],
+                record["code_version"],
+                record["data_version"],
+                record["config_hash"],
+                json.dumps(
+                    record.get("parameters", {}),
+                    ensure_ascii=False, sort_keys=True, default=str,
+                ),
+                json.dumps(
+                    record.get("metrics", {}),
+                    ensure_ascii=False, sort_keys=True, default=str,
+                ),
+                record.get("error", ""),
+            ))
+
+    def load_experiments(self, limit: int = 100) -> list[dict]:
+        rows = self.connection.execute("""
+            SELECT
+                experiment_id, created_at_ms, strategy, status,
+                code_version, data_version, config_hash,
+                parameters, metrics, error
+            FROM experiments
+            ORDER BY created_at_ms DESC, experiment_id DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+
+        return [
+            {
+                "experiment_id": row[0],
+                "created_at_ms": row[1],
+                "strategy": row[2],
+                "status": row[3],
+                "code_version": row[4],
+                "data_version": row[5],
+                "config_hash": row[6],
+                "parameters": json.loads(row[7]),
+                "metrics": json.loads(row[8]),
+                "error": row[9],
+            }
+            for row in reversed(rows)
+        ]
+
+    def count_experiments(self) -> int:
+        return self.connection.execute(
+            "SELECT COUNT(*) FROM experiments"
+        ).fetchone()[0]
+
+    def save_challenger(self, proposal: dict) -> int:
+        with self.connection:
+            cursor = self.connection.execute("""
+                INSERT INTO challenger_proposals (
+                    name, experiment_id, metrics, status, created_at_ms,
+                    decided_at_ms, decided_by, reason
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                proposal["name"],
+                proposal["experiment_id"],
+                json.dumps(
+                    proposal.get("metrics", {}),
+                    ensure_ascii=False, sort_keys=True, default=str,
+                ),
+                proposal.get("status", "pending"),
+                int(proposal["created_at_ms"]),
+                proposal.get("decided_at_ms"),
+                proposal.get("decided_by"),
+                proposal.get("reason", ""),
+            ))
+            return int(cursor.lastrowid or 0)
+
+    def _challenger_row(self, row) -> dict:
+        return {
+            "id": row[0],
+            "name": row[1],
+            "experiment_id": row[2],
+            "metrics": json.loads(row[3]),
+            "status": row[4],
+            "created_at_ms": row[5],
+            "decided_at_ms": row[6],
+            "decided_by": row[7],
+            "reason": row[8],
+        }
+
+    def load_challenger(self, proposal_id: int) -> dict | None:
+        row = self.connection.execute("""
+            SELECT
+                id, name, experiment_id, metrics, status,
+                created_at_ms, decided_at_ms, decided_by, reason
+            FROM challenger_proposals
+            WHERE id = ?
+        """, (proposal_id,)).fetchone()
+        return None if row is None else self._challenger_row(row)
+
+    def list_challengers(self, limit: int = 100) -> list[dict]:
+        rows = self.connection.execute("""
+            SELECT
+                id, name, experiment_id, metrics, status,
+                created_at_ms, decided_at_ms, decided_by, reason
+            FROM challenger_proposals
+            ORDER BY created_at_ms DESC, id DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+        return [
+            self._challenger_row(row) for row in reversed(rows)
+        ]
+
+    def update_challenger(
+        self,
+        proposal_id: int,
+        status: str,
+        decided_at_ms: int | None = None,
+        decided_by: str | None = None,
+        reason: str = "",
+    ) -> None:
+        with self.connection:
+            self.connection.execute("""
+                UPDATE challenger_proposals
+                SET status = ?, decided_at_ms = ?,
+                    decided_by = ?, reason = ?
+                WHERE id = ?
+            """, (
+                status, decided_at_ms, decided_by, reason, proposal_id
+            ))
+
+    def save_champion(self, record: dict) -> None:
+        with self.connection:
+            self.connection.execute("""
+                INSERT INTO strategy_state (
+                    id, champion_name, experiment_id,
+                    metrics, approved_by, updated_at_ms
+                )
+                VALUES (1, ?, ?, ?, ?, ?)
+                ON CONFLICT (id) DO UPDATE SET
+                    champion_name = excluded.champion_name,
+                    experiment_id = excluded.experiment_id,
+                    metrics = excluded.metrics,
+                    approved_by = excluded.approved_by,
+                    updated_at_ms = excluded.updated_at_ms
+            """, (
+                record["champion_name"],
+                record["experiment_id"],
+                json.dumps(
+                    record.get("metrics", {}),
+                    ensure_ascii=False, sort_keys=True, default=str,
+                ),
+                record["approved_by"],
+                int(record["updated_at_ms"]),
+            ))
+
+    def load_champion(self) -> dict | None:
+        row = self.connection.execute("""
+            SELECT
+                champion_name, experiment_id, metrics,
+                approved_by, updated_at_ms
+            FROM strategy_state
+            WHERE id = 1
+        """).fetchone()
+
+        if row is None:
+            return None
+
+        return {
+            "champion_name": row[0],
+            "experiment_id": row[1],
+            "metrics": json.loads(row[2]),
+            "approved_by": row[3],
+            "updated_at_ms": row[4],
+        }

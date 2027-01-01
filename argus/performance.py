@@ -1,5 +1,7 @@
 """Расчёт результативности сделок, месячных итогов и калибровки."""
 
+import random
+
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -158,3 +160,163 @@ def calibration(
         )
     )
     return result
+
+
+def expected_value(
+    p_win: Decimal | float,
+    avg_win: Decimal | float,
+    avg_loss: Decimal | float,
+    costs: Decimal | float,
+) -> Decimal:
+    """EV = p_win * avg_win - (1 - p_win) * avg_loss - costs."""
+    values = [
+        Decimal(str(value))
+        for value in (p_win, avg_win, avg_loss, costs)
+    ]
+
+    if not all(value.is_finite() for value in values):
+        raise ValueError("Некорректные значения EV")
+
+    probability, win, loss, cost = values
+
+    if not 0 <= probability <= 1 or win < 0 or loss < 0 or cost < 0:
+        raise ValueError("Некорректные значения EV")
+
+    return probability * win - (Decimal(1) - probability) * loss - cost
+
+
+def _percentile(values: list[Decimal], fraction: float) -> Decimal:
+    if not values:
+        return Decimal(0)
+
+    ordered = sorted(values)
+    index = round((len(ordered) - 1) * fraction)
+    return ordered[index]
+
+
+def monte_carlo(
+    trades: list[dict],
+    initial_equity: Decimal,
+    simulations: int = 200,
+    seed: int = 42,
+) -> dict:
+    if simulations <= 0:
+        raise ValueError("Число симуляций должно быть положительным")
+
+    pnls = [Decimal(str(trade["net_pnl"])) for trade in trades]
+
+    if not pnls:
+        return {
+            "simulations": simulations,
+            "seed": seed,
+            "trades_per_sim": 0,
+            "net_pnl": {"p05": "0.00000000", "p50": "0.00000000",
+                        "p95": "0.00000000"},
+            "ending_equity": {
+                "p05": money(initial_equity),
+                "p50": money(initial_equity),
+                "p95": money(initial_equity),
+            },
+            "max_drawdown": {
+                "p05": "0.00000000", "p50": "0.00000000",
+                "p95": "0.00000000",
+            },
+            "loss_probability": 0.0,
+        }
+
+    generator = random.Random(seed)
+    net_values = []
+    drawdowns = []
+    loss_count = 0
+
+    for _ in range(simulations):
+        sampled = [
+            pnls[generator.randrange(len(pnls))]
+            for _ in range(len(pnls))
+        ]
+        equity = initial_equity
+        peak = initial_equity
+        drawdown = Decimal(0)
+        net = Decimal(0)
+
+        for pnl in sampled:
+            net += pnl
+            equity += pnl
+            peak = max(peak, equity)
+            drawdown = max(drawdown, peak - equity)
+
+        net_values.append(net)
+        drawdowns.append(drawdown)
+
+        if net < 0:
+            loss_count += 1
+
+    def percentiles(values: list[Decimal], prefix: str = "p") -> dict:
+        return {
+            f"{prefix}05": money(_percentile(values, 0.05)),
+            f"{prefix}50": money(_percentile(values, 0.50)),
+            f"{prefix}95": money(_percentile(values, 0.95)),
+        }
+
+    return {
+        "simulations": simulations,
+        "seed": seed,
+        "trades_per_sim": len(pnls),
+        "net_pnl": {
+            "p05": percentiles(net_values)["p05"],
+            "p50": percentiles(net_values)["p50"],
+            "p95": percentiles(net_values)["p95"],
+        },
+        "ending_equity": percentiles(
+            [initial_equity + value for value in net_values],
+            prefix="p",
+        ),
+        "max_drawdown": percentiles(drawdowns),
+        "loss_probability": round(loss_count / simulations, 4),
+    }
+
+
+def stress_test(
+    trades: list[dict],
+    initial_equity: Decimal,
+) -> dict:
+    def values(trade: dict) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+        gross = Decimal(str(trade.get("gross_pnl", trade["net_pnl"])))
+        fees = Decimal(str(trade.get("fees", 0)))
+        funding = Decimal(str(trade.get("funding", 0)))
+        net = Decimal(str(trade["net_pnl"]))
+        return gross, fees, funding, net
+
+    scenarios: dict[str, list[dict]] = {
+        "double_costs": [],
+        "triple_costs": [],
+        "wins_reversed": [],
+        "gap_shock_10_percent": [],
+    }
+
+    for trade in trades:
+        gross, fees, funding, net = values(trade)
+        entry = Decimal(str(trade.get("entry", 0)))
+        quantity = Decimal(str(trade.get("quantity", 0)))
+
+        for name, new_net in (
+            ("double_costs", gross - fees * 2 - funding),
+            ("triple_costs", gross - fees * 3 - funding),
+            (
+                "wins_reversed",
+                -abs(gross) - fees - funding if gross > 0
+                else net,
+            ),
+            (
+                "gap_shock_10_percent",
+                net - entry * quantity * Decimal("0.1"),
+            ),
+        ):
+            copy = dict(trade)
+            copy["net_pnl"] = new_net
+            scenarios[name].append(copy)
+
+    return {
+        name: summarize_trades(items, initial_equity)
+        for name, items in scenarios.items()
+    }
