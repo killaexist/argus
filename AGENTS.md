@@ -68,6 +68,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - `paper.py` — paper trading, виртуальный портфель, месячные отчёты
 - `backtest.py`, `performance.py` — бэктест, метрики, калибровка уверенности
 - `reports.py` — отчёты JSON/Markdown в `reports/`
+- `quality.py` — проверки пропусков/выбросов/устаревания, профили источников и кластеры перепечаток
 - `config.py` — загрузка и защитная проверка `config/core.json`
 - `bybit_auth.py` — подписанный клиент только Bybit Testnet
 - `execution.py` — лимитные testnet-ордера после `CONFIRM`

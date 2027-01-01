@@ -26,6 +26,9 @@ def serialize_external(
                 "link": item.link,
                 "summary": item.summary,
                 "published_at": _iso(item.published_at_ms),
+                "source_type": item.source_type,
+                "source_reliability": item.source_reliability,
+                "verified": item.verified,
             }
             for item in external.get("news", [])
         ],
@@ -189,6 +192,7 @@ def export_report(
     paper: dict | None = None,
     backtest: dict | None = None,
     testnet_executions: list[dict] | None = None,
+    quality: dict | None = None,
 ) -> tuple[Path, Path]:
 
     folder = Path(directory)
@@ -212,6 +216,7 @@ def export_report(
         "paper": paper or {},
         "backtest": backtest or {},
         "testnet_executions": testnet_executions or [],
+        "quality": quality or {},
         "errors": errors,
     }
 
@@ -316,6 +321,26 @@ def export_report(
 
     if backtest:
         _append_backtest(lines, backtest)
+
+    if quality:
+        lines.extend([
+            "",
+            "## Качество данных",
+            "",
+            f"Пропуски: {len(quality.get('gaps', []))}, "
+            f"выбросы: {len(quality.get('outliers', []))}, "
+            f"устаревшие: {len(quality.get('stale', []))}.",
+        ])
+
+        news_quality = quality.get("news", {})
+
+        if news_quality:
+            lines.append(
+                f"Новости: статей {news_quality.get('articles', 0)}, "
+                f"кластеров {news_quality.get('clusters', 0)}, "
+                "перепечаток свёрнуто "
+                f"{news_quality.get('reprints_collapsed', 0)}."
+            )
 
     if testnet_executions:
         lines.extend([

@@ -16,6 +16,7 @@ from urllib.request import Request, urlopen
 
 from .bybit_auth import load_env
 from .domain import CurrencyRate, MacroObservation, MarketIndex, NewsItem
+from .quality import source_profile
 
 
 USER_AGENT = "ARGUS-Core/0.7.0"
@@ -137,6 +138,7 @@ class ExternalCollector:
             raise RuntimeError(f"Некорректный RSS: {error}") from error
 
         items = []
+        source_type, reliability, verified = source_profile(source)
         nodes = root.findall(".//item")
 
         for node in nodes[:limit]:
@@ -163,6 +165,9 @@ class ExternalCollector:
                 summary=summary,
                 published_at_ms=parse_published(published, fetched_at_ms),
                 fetched_at_ms=fetched_at_ms,
+                source_type=source_type,
+                source_reliability=reliability,
+                verified=verified,
             )
 
             item.validate()
@@ -204,6 +209,9 @@ class ExternalCollector:
                 summary=summary,
                 published_at_ms=parse_published(published, fetched_at_ms),
                 fetched_at_ms=fetched_at_ms,
+                source_type=source_type,
+                source_reliability=reliability,
+                verified=verified,
             )
             item.validate()
             items.append(item)
@@ -247,6 +255,7 @@ class ExternalCollector:
             raise RuntimeError("Некорректный ответ объявлений Bybit")
 
         items = []
+        source_type, reliability, verified = source_profile(source)
 
         for row in rows[:limit]:
             if not isinstance(row, dict):
@@ -280,6 +289,9 @@ class ExternalCollector:
                 summary=clean_text(description or title),
                 published_at_ms=published,
                 fetched_at_ms=fetched_at_ms,
+                source_type=source_type,
+                source_reliability=reliability,
+                verified=verified,
             )
             item.validate()
             items.append(item)

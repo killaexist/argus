@@ -155,6 +155,9 @@ class NewsItem:
     occurred_at_ms: int = -1
     received_at_ms: int = -1
     available_at_ms: int = -1
+    source_type: str = "unknown"
+    source_reliability: str = "low"
+    verified: bool = False
 
     def __post_init__(self) -> None:
         for name, fallback in (
@@ -168,6 +171,17 @@ class NewsItem:
     def validate(self) -> None:
         if not self.source or not self.title:
             raise ValueError("Некорректная новость")
+
+        if not self.source_type:
+            raise ValueError("Некорректный тип источника новости")
+
+        if self.source_reliability not in (
+            "high", "medium", "low", "unknown"
+        ):
+            raise ValueError("Некорректная надёжность источника")
+
+        if not isinstance(self.verified, bool):
+            raise ValueError("verified должен быть bool")
 
         if self.published_at_ms < 0 or self.fetched_at_ms < 0:
             raise ValueError("Некорректное время новости")

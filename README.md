@@ -44,7 +44,7 @@ python3 -m argus
 1. Скачает свечи spot и linear, funding rate и открытый интерес Bybit.
    Поток сделок, стакана и тикеров спота собирается отдельно:
    `python3 -m argus.stream --seconds 60` (или без `--seconds` до Ctrl+C).
-2. Соберёт RSS-новости, курсы валют и фондовые индексы.
+2. Соберёт RSS-новости и объявления Bybit, макроданные FRED, курсы валют и фондовые индексы; проверит качество данных.
 3. Рассчитает признаки на 5 мин, 1 ч и 4 ч.
 4. Запустит агентов Аналитик → Критик → Проверяющий через Mozg CLI.
 5. Обновит paper-позиции и бэктест.
@@ -235,6 +235,7 @@ BYBIT_API_SECRET=ваш_secret
 - `news.feeds` — RSS/Atom-источники (СМИ, SEC, CFTC, ФРС), `limit_per_feed`, `report_limit`.
 - `news.bybit_announcements` — объявления Bybit через официальный публичный API (`enabled`, `locale`, `limit`).
 - `macro` — ряды FRED (`DFF`, `CPIAUCSL`, `PCEPI`, `PAYEMS`, `DGS10`), `observation_start`, `realtime_start`, `realtime_end`. Ключ `FRED_API_KEY` — в `.env` (см. `.env.example`); сохраняются все пересмотры (vintages).
+- `quality` — пороги проверки качества: `outlier_percent`, `stale_after_intervals`, `stream_stale_after_seconds`. Результат попадает в раздел «Качество данных» JSON/Markdown-отчёта: пропуски, выбросы, устаревшие ряды, кластеры перепечаток и профили источников.
 - `currencies.base`, `currencies.quotes` — базовая валюта и список котировок.
 - `indices.symbols` — тикеры индексов CNBC (`.SPX`, `.IXIC`, `.DJI`).
 

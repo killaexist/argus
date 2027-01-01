@@ -19,6 +19,7 @@ from .execution import execute_signals, testnet_status
 from .external import ExternalCollector
 from .indicators import build_features
 from .paper import PaperEngine, write_monthly_reports
+from .quality import build_quality_report
 from .reports import export_report
 from .storage import SQLiteRepository
 
@@ -370,6 +371,18 @@ def main() -> int:
         )
 
         now_ms = int(time.time() * 1000)
+        quality = None
+
+        try:
+            quality = build_quality_report(storage, config, now_ms)
+        except Exception as error:
+            errors.append({
+                "category": "quality",
+                "symbol": "report",
+                "error": str(error),
+            })
+            print(f"[ERROR] quality report: {error}", file=sys.stderr)
+
         paper_engine = None
         paper = None
 
@@ -514,6 +527,7 @@ def main() -> int:
         paper=paper,
         backtest=backtest,
         testnet_executions=testnet_executions,
+        quality=quality,
     )
 
     print()
@@ -521,6 +535,15 @@ def main() -> int:
     print(f"Курсы валют: {len(external['currencies'])}")
     print(f"Индексы: {len(external['indices'])}")
     print(f"Сигналы ИИ: {len((agents or {}).get('signals', []))}")
+    if quality:
+        print(
+            "Качество: "
+            f"пропусков {len(quality['gaps'])}, "
+            f"выбросов {len(quality['outliers'])}, "
+            f"устаревших {len(quality['stale'])}, "
+            f"новостей {quality['news']['articles']} "
+            f"в {quality['news']['clusters']} кластерах"
+        )
     if paper:
         account_info = paper["account"]
         print(

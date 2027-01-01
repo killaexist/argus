@@ -182,6 +182,28 @@ def _validate_external(config: dict) -> None:
                         f"macro.{name} должен быть в формате YYYY-MM-DD"
                     ) from error
 
+    quality = config.get("quality")
+
+    if quality is not None:
+        if not isinstance(quality, dict):
+            raise ValueError("quality должен быть объектом")
+
+        for key in (
+            "outlier_percent",
+            "stale_after_intervals",
+            "stream_stale_after_seconds",
+        ):
+            value = quality.get(key)
+
+            if value is not None and (
+                not isinstance(value, (int, float))
+                or isinstance(value, bool)
+                or value <= 0
+            ):
+                raise ValueError(
+                    f"quality.{key} должен быть положительным числом"
+                )
+
     currencies = config.get("currencies")
 
     if currencies is not None:

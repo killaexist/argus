@@ -20,6 +20,7 @@ from .domain import (
     Trade,
 )
 from .migrations import apply_migrations
+from .quality import cluster_key_for
 
 
 class MarketRepository(Protocol):
@@ -56,6 +57,8 @@ class SQLiteRepository:
 
         if legacy_candles:
             self._attach_legacy_candles()
+
+        self.rebuild_news_clusters()
 
     def _detach_legacy_candles(self) -> bool:
         pending = self.connection.execute(
@@ -328,10 +331,14 @@ class SQLiteRepository:
                 INSERT INTO news (
                     source, title, link, summary,
                     published_at_ms, fetched_at_ms,
-                    occurred_at_ms, received_at_ms, available_at_ms
+                    occurred_at_ms, received_at_ms, available_at_ms,
+                    source_type, source_reliability, verified
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (source, link, title) DO NOTHING
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (source, link, title) DO UPDATE SET
+                    source_type = excluded.source_type,
+                    source_reliability = excluded.source_reliability,
+                    verified = excluded.verified
             """, [
                 (
                     i.source,
@@ -343,9 +350,14 @@ class SQLiteRepository:
                     i.occurred_at_ms,
                     i.received_at_ms,
                     i.available_at_ms,
+                    i.source_type,
+                    i.source_reliability,
+                    int(i.verified),
                 )
                 for i in items
             ])
+
+        self.rebuild_news_clusters()
 
     def load_news(self, limit: int) -> list[NewsItem]:
 
@@ -353,7 +365,8 @@ class SQLiteRepository:
             SELECT
                 source, title, link, summary,
                 published_at_ms, fetched_at_ms,
-                occurred_at_ms, received_at_ms, available_at_ms
+                occurred_at_ms, received_at_ms, available_at_ms,
+                source_type, source_reliability, verified
             FROM news
             ORDER BY published_at_ms DESC, id DESC
             LIMIT ?
@@ -370,9 +383,130 @@ class SQLiteRepository:
                 occurred_at_ms=row[6],
                 received_at_ms=row[7],
                 available_at_ms=row[8],
+                source_type=row[9],
+                source_reliability=row[10],
+                verified=bool(row[11]),
             )
             for row in rows
         ]
+
+    def rebuild_news_clusters(self) -> None:
+        columns = {
+            row[1]
+            for row in self.connection.execute(
+                "PRAGMA table_info(news)"
+            )
+        }
+        cluster_table = self.connection.execute(
+            "SELECT 1 FROM sqlite_master "
+            "WHERE type = 'table' AND name = 'news_clusters'"
+        ).fetchone()
+
+        if (
+            not cluster_table
+            or not {
+                "occurred_at_ms", "received_at_ms", "available_at_ms",
+                "source_type", "source_reliability", "verified",
+                "cluster_key",
+            }.issubset(columns)
+        ):
+            return
+
+        rows = self.connection.execute("""
+            SELECT
+                id, source, title, link, summary,
+                published_at_ms, fetched_at_ms,
+                occurred_at_ms, received_at_ms, available_at_ms,
+                source_type, source_reliability, verified
+            FROM news
+            ORDER BY published_at_ms, id
+        """).fetchall()
+        groups: dict[str, list[tuple[int, NewsItem]]] = {}
+
+        for row in rows:
+            item = NewsItem(
+                source=row[1],
+                title=row[2],
+                link=row[3],
+                summary=row[4],
+                published_at_ms=row[5],
+                fetched_at_ms=row[6],
+                occurred_at_ms=row[7],
+                received_at_ms=row[8],
+                available_at_ms=row[9],
+                source_type=row[10],
+                source_reliability=row[11],
+                verified=bool(row[12]),
+            )
+            key = cluster_key_for(item.title, item.link)
+            groups.setdefault(key, []).append((row[0], item))
+
+        with self.connection:
+            self.connection.execute("DELETE FROM news_clusters")
+
+            for key, members in groups.items():
+                items = [item for _, item in members]
+                first = min(
+                    items,
+                    key=lambda item: (
+                        item.published_at_ms, item.source
+                    ),
+                )
+                sources = sorted({item.source for item in items})
+                verified = any(item.verified for item in items)
+                self.connection.executemany(
+                    "UPDATE news SET cluster_key = ? WHERE id = ?",
+                    [(key, row_id) for row_id, _ in members],
+                )
+                self.connection.execute("""
+                    INSERT INTO news_clusters (
+                        cluster_key, title, article_count, source_count,
+                        sources, confirmation_count, verified,
+                        first_published_at_ms, last_published_at_ms
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    key,
+                    first.title,
+                    len(items),
+                    len(sources),
+                    json.dumps(sources, ensure_ascii=False),
+                    1,
+                    int(verified),
+                    min(item.published_at_ms for item in items),
+                    max(item.published_at_ms for item in items),
+                ))
+
+    def load_news_clusters(self, limit: int = 100) -> list[dict]:
+        rows = self.connection.execute("""
+            SELECT
+                cluster_key, title, article_count, source_count,
+                sources, confirmation_count, verified,
+                first_published_at_ms, last_published_at_ms
+            FROM news_clusters
+            ORDER BY last_published_at_ms DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+
+        return [
+            {
+                "cluster_key": row[0],
+                "title": row[1],
+                "article_count": row[2],
+                "source_count": row[3],
+                "sources": json.loads(row[4]),
+                "confirmation_count": row[5],
+                "verified": bool(row[6]),
+                "first_published_at_ms": row[7],
+                "last_published_at_ms": row[8],
+            }
+            for row in rows
+        ]
+
+    def count_news_clusters(self) -> int:
+        return self.connection.execute(
+            "SELECT COUNT(*) FROM news_clusters"
+        ).fetchone()[0]
 
     def count_news(self) -> int:
         return self.connection.execute(
