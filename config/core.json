@@ -28,8 +28,26 @@
       {
         "source": "ambcrypto",
         "url": "https://ambcrypto.com/feed/"
+      },
+      {
+        "source": "sec",
+        "url": "https://www.sec.gov/news/pressreleases.rss"
+      },
+      {
+        "source": "cftc",
+        "url": "https://www.cftc.gov/RSS/RSSGP/rssgp.xml"
+      },
+      {
+        "source": "federalreserve",
+        "url": "https://www.federalreserve.gov/feeds/press_all.xml"
       }
     ],
+    "bybit_announcements": {
+      "enabled": true,
+      "locale": "en-US",
+      "limit": 10,
+      "source": "bybit-announcements"
+    },
     "limit_per_feed": 10,
     "report_limit": 10
   },

@@ -87,6 +87,41 @@ def _validate_external(config: dict) -> None:
             ):
                 raise ValueError("Некорректный RSS-источник")
 
+        announcements = news.get("bybit_announcements")
+
+        if announcements is not None:
+            if not isinstance(announcements, dict):
+                raise ValueError(
+                    "news.bybit_announcements должен быть объектом"
+                )
+
+            enabled = announcements.get("enabled", False)
+            locale = announcements.get("locale", "en-US")
+            limit = announcements.get("limit", 10)
+            source = announcements.get(
+                "source", "bybit-announcements"
+            )
+
+            if not isinstance(enabled, bool):
+                raise ValueError(
+                    "bybit_announcements.enabled должен быть true или false"
+                )
+
+            if not isinstance(locale, str) or not locale:
+                raise ValueError("Некорректная локаль объявлений Bybit")
+
+            if (
+                not isinstance(limit, int)
+                or isinstance(limit, bool)
+                or not 1 <= limit <= 50
+            ):
+                raise ValueError(
+                    "Лимит объявлений Bybit должен быть от 1 до 50"
+                )
+
+            if not isinstance(source, str) or not source:
+                raise ValueError("Некорректный источник объявлений Bybit")
+
     currencies = config.get("currencies")
 
     if currencies is not None:

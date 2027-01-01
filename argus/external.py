@@ -22,6 +22,7 @@ CNBC_QUOTE_URL = (
     "symbolType/symbol"
 )
 EXCHANGE_RATE_URL = "https://open.er-api.com/v6/latest"
+BYBIT_ANNOUNCEMENTS_URL = "https://api.bybit.com/v5/announcements/index"
 
 
 def fetch_text(url: str, timeout: int = 12) -> str:
@@ -81,7 +82,12 @@ def parse_published(value: str, fallback_ms: int) -> int:
     try:
         moment = parsedate_to_datetime(value)
     except (TypeError, ValueError):
-        return fallback_ms
+        try:
+            moment = datetime.fromisoformat(
+                value.strip().replace("Z", "+00:00")
+            )
+        except (TypeError, ValueError):
+            return fallback_ms
 
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=UTC)
@@ -123,8 +129,9 @@ class ExternalCollector:
             raise RuntimeError(f"Некорректный RSS: {error}") from error
 
         items = []
+        nodes = root.findall(".//item")
 
-        for node in root.findall(".//item")[:limit]:
+        for node in nodes[:limit]:
             title = clean_text(node.findtext("title") or "", 300)
             link = (node.findtext("link") or "").strip()
             summary = clean_text(
@@ -150,6 +157,122 @@ class ExternalCollector:
                 fetched_at_ms=fetched_at_ms,
             )
 
+            item.validate()
+            items.append(item)
+
+        if nodes:
+            return items
+
+        atom = "{http://www.w3.org/2005/Atom}"
+
+        for node in root.findall(f".//{atom}entry")[:limit]:
+            title = clean_text(node.findtext(f"{atom}title") or "", 300)
+
+            if not title:
+                continue
+
+            link = ""
+            for candidate in node.findall(f"{atom}link"):
+                if candidate.get("rel", "alternate") == "alternate":
+                    link = (candidate.get("href") or "").strip()
+                    break
+                if not link:
+                    link = (candidate.get("href") or "").strip()
+
+            summary = clean_text(
+                node.findtext(f"{atom}summary")
+                or node.findtext(f"{atom}content")
+                or ""
+            )
+            published = (
+                node.findtext(f"{atom}published")
+                or node.findtext(f"{atom}updated")
+                or ""
+            )
+            item = NewsItem(
+                source=source,
+                title=title,
+                link=link,
+                summary=summary,
+                published_at_ms=parse_published(published, fetched_at_ms),
+                fetched_at_ms=fetched_at_ms,
+            )
+            item.validate()
+            items.append(item)
+
+        return items
+
+    def fetch_bybit_announcements(
+        self,
+        locale: str = "en-US",
+        limit: int = 10,
+        source: str = "bybit-announcements",
+        now_ms: int | None = None,
+    ) -> list[NewsItem]:
+        fetched_at_ms = now_ms if now_ms is not None else int(
+            time.time() * 1000
+        )
+        query = urlencode({"locale": locale, "limit": limit})
+        payload = fetch_json(f"{BYBIT_ANNOUNCEMENTS_URL}?{query}")
+
+        return self.parse_bybit_announcements(
+            payload, source, limit, fetched_at_ms
+        )
+
+    @staticmethod
+    def parse_bybit_announcements(
+        payload: dict,
+        source: str,
+        limit: int,
+        fetched_at_ms: int,
+    ) -> list[NewsItem]:
+        if payload.get("retCode") != 0:
+            raise RuntimeError(
+                "Ошибка объявлений Bybit: "
+                f"{payload.get('retMsg', 'unknown')}"
+            )
+
+        result = payload.get("result")
+        rows = result.get("list") if isinstance(result, dict) else None
+
+        if not isinstance(rows, list):
+            raise RuntimeError("Некорректный ответ объявлений Bybit")
+
+        items = []
+
+        for row in rows[:limit]:
+            if not isinstance(row, dict):
+                continue
+
+            title = clean_text(str(row.get("title") or ""), 300)
+
+            if not title:
+                continue
+
+            try:
+                published = int(
+                    row.get("publishTime")
+                    or row.get("dateTimestamp")
+                    or 0
+                )
+            except (TypeError, ValueError):
+                published = 0
+
+            if 0 < published < 10_000_000_000:
+                published *= 1000
+
+            if published <= 0:
+                published = fetched_at_ms
+
+            description = str(row.get("description") or "")
+            item = NewsItem(
+                source=source,
+                title=title,
+                link=str(row.get("url") or "").strip(),
+                summary=clean_text(description or title),
+                published_at_ms=published,
+                fetched_at_ms=fetched_at_ms,
+            )
             item.validate()
             items.append(item)
 

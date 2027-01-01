@@ -111,6 +111,33 @@ def collect_external(args, config, storage, collector, errors):
                     file=sys.stderr,
                 )
 
+    announcements = news_config.get("bybit_announcements", {})
+
+    if not args.offline and announcements.get("enabled"):
+        source = announcements.get(
+            "source", "bybit-announcements"
+        )
+
+        try:
+            items = collector.fetch_bybit_announcements(
+                locale=announcements.get("locale", "en-US"),
+                limit=int(announcements.get("limit", limit_per_feed)),
+                source=source,
+                now_ms=now_ms,
+            )
+            storage.save_news(items)
+
+        except Exception as error:
+            errors.append({
+                "category": "external",
+                "symbol": f"news:{source}",
+                "error": str(error),
+            })
+            print(
+                f"[ERROR] external news:{source}: {error}",
+                file=sys.stderr,
+            )
+
     currency_config = config.get("currencies", {})
     base = currency_config.get("base")
     quotes = currency_config.get("quotes", [])

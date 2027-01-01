@@ -232,7 +232,8 @@ BYBIT_API_SECRET=ваш_secret
 
 ### Новости, валюты, индексы
 
-- `news.feeds` — RSS-источники, `limit_per_feed`, `report_limit`.
+- `news.feeds` — RSS/Atom-источники (СМИ, SEC, CFTC, ФРС), `limit_per_feed`, `report_limit`.
+- `news.bybit_announcements` — объявления Bybit через официальный публичный API (`enabled`, `locale`, `limit`).
 - `currencies.base`, `currencies.quotes` — базовая валюта и список котировок.
 - `indices.symbols` — тикеры индексов CNBC (`.SPX`, `.IXIC`, `.DJI`).
 

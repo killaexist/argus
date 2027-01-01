@@ -30,6 +30,45 @@ RSS_SAMPLE = """<?xml version="1.0" encoding="UTF-8"?>
 </channel></rss>
 """
 
+ATOM_SAMPLE = """<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Regulator</title>
+  <entry>
+    <title>Statement on digital assets</title>
+    <link rel="self" href="https://example.com/self"/>
+    <link rel="alternate" href="https://example.com/atom/1"/>
+    <summary>Plain &amp; simple summary</summary>
+    <published>2026-12-30T12:00:00Z</published>
+  </entry>
+  <entry>
+    <title>Enforcement action</title>
+    <link href="https://example.com/atom/2"/>
+    <content type="html">&lt;p&gt;Details here&lt;/p&gt;</content>
+    <updated>2026-12-30T13:00:00Z</updated>
+  </entry>
+</feed>
+"""
+
+BYBIT_ANNOUNCEMENTS_SAMPLE = {
+    "retCode": 0,
+    "retMsg": "OK",
+    "result": {
+        "list": [{
+            "title": "Maintenance notice",
+            "description": "",
+            "url": "https://announcements.bybit.com/en-US/article/1",
+            "dateTimestamp": 1797602400000,
+            "publishTime": 1797838815000,
+        }, {
+            "title": "New listing",
+            "description": "<b>New</b> pair",
+            "url": "https://announcements.bybit.com/en-US/article/2",
+            "publishTime": 1797838815,
+        }],
+        "total": 2,
+    },
+}
+
 CNBC_SAMPLE = {
     "FormattedQuoteResult": {
         "FormattedQuote": [{
@@ -75,6 +114,86 @@ class TestExternalParsing(unittest.TestCase):
     def test_rss_invalid(self):
         with self.assertRaises(RuntimeError):
             ExternalCollector.parse_rss("<rss>", "test", 10, 1000)
+
+    def test_atom(self):
+        items = ExternalCollector.parse_rss(
+            ATOM_SAMPLE, "regulator", limit=10, fetched_at_ms=1000
+        )
+
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0].title, "Statement on digital assets")
+        self.assertEqual(items[0].link, "https://example.com/atom/1")
+        self.assertEqual(items[0].summary, "Plain & simple summary")
+        self.assertEqual(
+            items[0].published_at_ms, 1798632000000
+        )
+        self.assertEqual(items[1].link, "https://example.com/atom/2")
+        self.assertEqual(items[1].summary, "Details here")
+        self.assertEqual(
+            items[1].published_at_ms, 1798635600000
+        )
+
+    def test_atom_limit(self):
+        items = ExternalCollector.parse_rss(
+            ATOM_SAMPLE, "regulator", limit=1, fetched_at_ms=1000
+        )
+
+        self.assertEqual(len(items), 1)
+
+    def test_bybit_announcements(self):
+        items = ExternalCollector.parse_bybit_announcements(
+            BYBIT_ANNOUNCEMENTS_SAMPLE,
+            "bybit-announcements",
+            limit=10,
+            fetched_at_ms=1000,
+        )
+
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0].title, "Maintenance notice")
+        self.assertEqual(items[0].summary, "Maintenance notice")
+        self.assertEqual(items[0].published_at_ms, 1797838815000)
+        self.assertEqual(items[1].summary, "New pair")
+        self.assertEqual(items[1].published_at_ms, 1797838815000)
+        self.assertEqual(items[1].source, "bybit-announcements")
+
+    def test_bybit_announcements_error(self):
+        with self.assertRaises(RuntimeError):
+            ExternalCollector.parse_bybit_announcements(
+                {"retCode": 10001, "retMsg": "error"},
+                "bybit-announcements",
+                10,
+                1000,
+            )
+
+        with self.assertRaises(RuntimeError):
+            ExternalCollector.parse_bybit_announcements(
+                {"retCode": 0, "result": {}},
+                "bybit-announcements",
+                10,
+                1000,
+            )
+
+    def test_config_rejects_bad_bybit_announcements(self):
+        from argus.config import validate_config
+
+        config = {
+            "trading_mode": "paper",
+            "live_execution": False,
+            "max_leverage": 1,
+            "markets": {"spot": ["BTCUSDT"]},
+            "candle_limit": 200,
+            "news": {
+                "feeds": [],
+                "bybit_announcements": {
+                    "enabled": True,
+                    "locale": "en-US",
+                    "limit": 0,
+                },
+            },
+        }
+
+        with self.assertRaises(ValueError):
+            validate_config(config)
 
     def test_cnbc(self):
         item = ExternalCollector.parse_cnbc(
