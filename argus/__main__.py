@@ -21,6 +21,7 @@ from .indicators import build_features
 from .logs import configure_logging, log_event
 from .paper import PaperEngine, write_monthly_reports
 from .quality import build_quality_report
+from .regime import classify_regime
 from .reports import export_report
 from .retention import purge_old_stream_data
 from .storage import SQLiteRepository
@@ -70,14 +71,20 @@ def collect_features(
     args, config, storage, collector, category, symbol, base_candles
 ):
     features = {
-        str(config["interval_minutes"]): build_features(base_candles)
+        str(config["interval_minutes"]): {
+            **build_features(base_candles),
+            "regime": classify_regime(base_candles),
+        }
     }
 
     for interval in config.get("timeframes", []):
         candles = collect_candles(
             args, config, storage, collector, category, symbol, interval
         )
-        features[str(interval)] = build_features(candles)
+        features[str(interval)] = {
+            **build_features(candles),
+            "regime": classify_regime(candles),
+        }
 
     return features
 

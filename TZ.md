@@ -148,9 +148,9 @@ flowchart TD
 ### 6.3 Аналитика и модели
 - `ANL-01` `[x]` RSI, MACD, EMA, SMA, ATR, VWAP, Bollinger, ADX, волатильность — в `argus/indicators.py`, эталонные тесты в `tests/test_indicators.py`.
 - `ANL-02` `[x]` Спред, дисбаланс стакана, CVD, оценка проскальзывания (`argus/microstructure.py`, тесты на стакане и сделках, фильтр `available_at`).
-- `ANL-03` `[~]` Режим рынка: `trend_up`, `trend_down`, `range`, `high_vol`, `unknown`; сначала простые правила (есть: тренд по таймфреймам).
+- `ANL-03` `[x]` Режим рынка: `trend_up`, `trend_down`, `range`, `high_vol`, `unknown` простыми правилами (`argus/regime.py`, EMA/волатильность/ATR); входит в признаки по таймфреймам.
 - `ANL-04` `[ ]` Модели по возрастанию сложности: правила → Logistic Regression → LightGBM. Сложная модель принимается, только если лучше простой вне выборки.
-- `ANL-05` `[~]` Признаки считаются только по данным с `available_at <= t`; есть тест на отсутствие утечки будущего (`build_features(..., as_of_ms)` и `analyze(..., as_of_ms)`; осталось применить к микроструктуре и режиму).
+- `ANL-05` `[x]` Признаки считаются только по данным с `available_at <= t`; тест на отсутствие утечки будущего (`build_features`, `analyze`, `classify_regime`, `select_available_trades` с `as_of_ms`).
 
 ### 6.4 Лаборатория стратегий
 - `LAB-01` `[~]` Backtest, walk-forward, отложенная выборка, Monte Carlo, стресс-тест (есть: детерминированный бэктест).
