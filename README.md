@@ -234,6 +234,11 @@ BYBIT_API_SECRET=ваш_secret
 - Раздел «Состояние коллекторов и качество данных» показывает health-check (БД, диск, бэкапы), свежесть свечей, сделок, стакана, тикеров, новостей и FRED, профили источников, пропуски и выбросы.
 - JSON: `GET /api/quality` и `GET /api/health` (доступны после входа, если панель защищена паролем).
 
+### Приёмка этапа 1 (72 часа)
+1. Запустить поток (в tmux/screen): `python3 -m argus.stream --config config/core.json` — по умолчанию переподключается без лимита; `--max-reconnects N` задаёт лимит.
+2. Поставить cron на сбор свечей/новостей каждые 5 минут: `*/5 * * * * cd /home/user1/argus-core && .venv/bin/python -m argus --config config/core.json --no-agents >> logs/cron.log 2>&1`.
+3. После 72 часов: `python3 -m argus.maintenance acceptance --hours 72` — JSON-проверка пропусков свечей, дублей и наличия потока; код возврата 0 при успехе.
+
 ### Обслуживание, логи и архив
 - `python3 -m argus.maintenance health` — JSON-проверка БД, свободного места, качества данных и бэкапов.
 - `python3 -m argus.maintenance backup` — бэкап SQLite в `backups/` с проверкой целостности и пробным восстановлением.

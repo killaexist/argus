@@ -18,6 +18,7 @@ from argus.domain import (
 )
 from argus.health import run_health_check
 from argus.logs import configure_logging, log_event, mask_secrets
+from argus.quality import build_acceptance_report
 from argus.retention import purge_old_stream_data
 from argus.storage import SQLiteRepository
 
@@ -316,6 +317,72 @@ class TestHealth(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             validate_config(config)
+
+
+class TestAcceptance(unittest.TestCase):
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.storage = SQLiteRepository(
+            str(Path(self.temp.name) / "db.sqlite3")
+        )
+        self.base = 300_000 * 5_666_667
+        self.now = self.base + 12 * STEP_MS
+        self.config = {
+            "markets": {"spot": ["BTCUSDT"]},
+            "interval_minutes": 5,
+            "timeframes": [],
+            "candle_limit": 200,
+        }
+
+    def tearDown(self):
+        self.storage.close()
+        self.temp.cleanup()
+
+    def fill(self):
+        for index in range(12):
+            self.storage.save([make_candle(self.base + index * STEP_MS)])
+        stamp = self.now - STEP_MS
+        self.storage.save_trades([make_trade(stamp, "t1")])
+        self.storage.save_tickers([make_ticker(stamp)])
+        self.storage.save_orderbook(make_orderbook(stamp, 1))
+
+    def test_continuous_window_ok(self):
+        self.fill()
+        report = build_acceptance_report(
+            self.storage, self.config, hours=1, now_ms=self.now
+        )
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["issues"], [])
+        self.assertEqual(report["candles"][0]["rows"], 12)
+        self.assertEqual(report["streams"]["trades"]["rows"], 1)
+
+    def test_gap_detected(self):
+        self.fill()
+        self.storage.connection.execute(
+            "DELETE FROM candles WHERE timestamp_ms = ?",
+            (self.base + 3 * STEP_MS,),
+        )
+        self.storage.connection.commit()
+        report = build_acceptance_report(
+            self.storage, self.config, hours=1, now_ms=self.now
+        )
+        self.assertFalse(report["ok"])
+        self.assertTrue(any(
+            item["type"] == "gaps" for item in report["issues"]
+        ))
+
+    def test_missing_stream_detected(self):
+        for index in range(12):
+            self.storage.save([make_candle(self.base + index * STEP_MS)])
+        report = build_acceptance_report(
+            self.storage, self.config, hours=1, now_ms=self.now
+        )
+        self.assertFalse(report["ok"])
+        self.assertTrue(any(
+            item["scope"] == "stream" and item["type"] == "no_data"
+            for item in report["issues"]
+        ))
 
 
 class TestArchive(unittest.TestCase):

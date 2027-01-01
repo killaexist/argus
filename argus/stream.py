@@ -197,7 +197,7 @@ class BybitStreamCollector:
     def run(
         self,
         duration_seconds: float | None = None,
-        max_reconnects: int = 3,
+        max_reconnects: int | None = 3,
         connect=None,
         sleep=time.sleep,
         clock=time.monotonic,
@@ -250,7 +250,10 @@ class BybitStreamCollector:
                 if error_handler is not None:
                     error_handler(error)
 
-                if reconnects > max_reconnects:
+                if (
+                    max_reconnects is not None
+                    and reconnects > max_reconnects
+                ):
                     raise
 
                 sleep(min(2 ** reconnects, 30))
@@ -280,6 +283,12 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Спотовые пары из активного списка",
     )
+    parser.add_argument(
+        "--max-reconnects",
+        type=int,
+        default=None,
+        help="Лимит переподключений подряд (по умолчанию без лимита)",
+    )
     args = parser.parse_args(argv)
     config = load_config(args.config)
     symbols = args.symbols or [
@@ -295,6 +304,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         collector.run(
             duration_seconds=args.seconds,
+            max_reconnects=args.max_reconnects,
             error_handler=report_error,
         )
     except KeyboardInterrupt:

@@ -7,6 +7,7 @@ from .archive import export_history_archive
 from .backup import backup_database, restore_backup
 from .config import load_config
 from .health import run_health_check
+from .quality import build_acceptance_report
 from .retention import purge_old_stream_data
 from .storage import SQLiteRepository
 
@@ -27,6 +28,10 @@ def build_parser() -> argparse.ArgumentParser:
         "retention", help="Удалить устаревшие сделки/стакан/тикеры"
     )
     commands.add_parser("archive", help="Выгрузить историю в Parquet")
+    acceptance = commands.add_parser(
+        "acceptance", help="Проверить 72-часовую приёмку этапа 1"
+    )
+    acceptance.add_argument("--hours", type=float, default=72.0)
     return parser
 
 
@@ -77,6 +82,13 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0
+
+        if args.command == "acceptance":
+            result = build_acceptance_report(
+                storage, config, hours=args.hours
+            )
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result["ok"] else 1
 
     finally:
         storage.close()

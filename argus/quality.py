@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+import time
 
 from .domain import Candle, NewsItem
 
@@ -333,4 +334,157 @@ def build_quality_report(repo, config: dict, now_ms: int) -> dict:
             "verified_articles": verified_news,
         },
         "sources": sources_report,
+    }
+
+
+def build_acceptance_report(
+    repo,
+    config: dict,
+    hours: float = 72.0,
+    now_ms: int | None = None,
+) -> dict:
+    if hours <= 0:
+        raise ValueError("Период приёмки должен быть положительным")
+
+    moment = now_ms if now_ms is not None else int(time.time() * 1000)
+    window_start = moment - int(float(hours) * 3_600_000)
+    base_interval = int(config.get("interval_minutes", 5))
+    intervals = sorted(
+        {base_interval}
+        | {int(value) for value in config.get("timeframes", [])}
+    )
+    markets = config.get("markets", {})
+    issues = []
+    candles_report = []
+
+    for category, symbols in markets.items():
+        for symbol in symbols:
+            for interval in intervals:
+                step_ms = interval * 60_000
+                rows = repo.connection.execute("""
+                    SELECT timestamp_ms
+                    FROM candles
+                    WHERE category = ? AND symbol = ? AND interval = ?
+                      AND timestamp_ms >= ? AND timestamp_ms <= ?
+                    ORDER BY timestamp_ms
+                """, (
+                    category, symbol, interval, window_start, moment
+                )).fetchall()
+                stamps = [int(row[0]) for row in rows]
+                gaps = find_gaps(stamps, step_ms)
+                duplicates = repo.connection.execute("""
+                    SELECT COUNT(*)
+                    FROM (
+                        SELECT timestamp_ms
+                        FROM candles
+                        WHERE category = ? AND symbol = ?
+                          AND interval = ?
+                          AND timestamp_ms >= ? AND timestamp_ms <= ?
+                        GROUP BY timestamp_ms
+                        HAVING COUNT(*) > 1
+                    )
+                """, (
+                    category, symbol, interval, window_start, moment
+                )).fetchone()[0]
+                aligned_start = (window_start // step_ms) * step_ms
+                aligned_end = (moment // step_ms) * step_ms
+                expected = max(
+                    0, (aligned_end - aligned_start) // step_ms
+                )
+                present = sum(
+                    1 for stamp in stamps
+                    if aligned_start <= stamp < aligned_end
+                )
+                missing_coverage = max(0, expected - present)
+                entry = {
+                    "category": category,
+                    "symbol": symbol,
+                    "interval": interval,
+                    "rows": len(stamps),
+                    "expected": expected,
+                    "missing_coverage": missing_coverage,
+                    "gaps": sum(gap["missing"] for gap in gaps),
+                    "duplicates": int(duplicates),
+                }
+                candles_report.append(entry)
+
+                if duplicates:
+                    issues.append({
+                        "type": "duplicates",
+                        "scope": "candles",
+                        "category": category,
+                        "symbol": symbol,
+                        "interval": interval,
+                        "count": int(duplicates),
+                    })
+
+                if not stamps:
+                    issues.append({
+                        "type": "no_data",
+                        "scope": "candles",
+                        "category": category,
+                        "symbol": symbol,
+                        "interval": interval,
+                    })
+                elif entry["gaps"] or missing_coverage:
+                    issues.append({
+                        "type": "gaps",
+                        "scope": "candles",
+                        "category": category,
+                        "symbol": symbol,
+                        "interval": interval,
+                        "missing": entry["gaps"] + missing_coverage,
+                    })
+
+    streams_report = {}
+    stream_checks = (
+        ("trades", ("symbol", "trade_id")),
+        ("orderbook_events", ("symbol", "timestamp_ms", "update_id", "kind")),
+        ("tickers", ("symbol", "timestamp_ms")),
+    )
+
+    for table, key_columns in stream_checks:
+        keys = ", ".join(key_columns)
+        count = repo.connection.execute(
+            f'SELECT COUNT(*) FROM "{table}" '
+            "WHERE timestamp_ms >= ? AND timestamp_ms <= ?",
+            (window_start, moment),
+        ).fetchone()[0]
+        duplicates = repo.connection.execute(f"""
+            SELECT COUNT(*) FROM (
+                SELECT {keys}
+                FROM "{table}"
+                WHERE timestamp_ms >= ? AND timestamp_ms <= ?
+                GROUP BY {keys}
+                HAVING COUNT(*) > 1
+            )
+        """, (window_start, moment)).fetchone()[0]
+        streams_report[table] = {
+            "rows": int(count),
+            "duplicates": int(duplicates),
+        }
+
+        if not count:
+            issues.append({
+                "type": "no_data",
+                "scope": "stream",
+                "table": table,
+            })
+
+        if duplicates:
+            issues.append({
+                "type": "duplicates",
+                "scope": "stream",
+                "table": table,
+                "count": int(duplicates),
+            })
+
+    return {
+        "ok": not issues,
+        "hours": hours,
+        "window_start_ms": window_start,
+        "window_end_ms": moment,
+        "candles": candles_report,
+        "streams": streams_report,
+        "issues": issues,
     }

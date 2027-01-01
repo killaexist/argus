@@ -43,6 +43,7 @@ python3 -m argus.maintenance health   # health-check (БД, диск, качес
 python3 -m argus.maintenance backup   # бэкап БД с проверкой восстановления
 python3 -m argus.maintenance retention  # очистка старого потока
 python3 -m argus.maintenance archive  # Parquet-архив (нужен extra archive)
+python3 -m argus.maintenance acceptance --hours 72  # проверка 72-часовой приёмки
 .venv/bin/pytest
 .venv/bin/ruff check .
 .venv/bin/mypy
