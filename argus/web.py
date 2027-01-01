@@ -413,7 +413,7 @@ def create_server(
                         key: signal.get(key)
                         for key in (
                             "symbol", "category", "side", "entry", "stop",
-                            "target", "horizon_days", "confidence",
+                            "target", "horizon_minutes", "confidence",
                         )
                     },
                     "max_loss": signal.get("risk", {}).get("max_loss"),

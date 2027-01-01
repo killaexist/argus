@@ -22,7 +22,7 @@ SIGNAL = {
     "entry": "60.629",
     "stop": "59.5",
     "target": "63.42",
-    "horizon_days": 4,
+    "horizon_minutes": 240,
     "confidence": "low",
     "risk": {"quantity": "5.600309", "max_loss": "7.28"},
     "executable": True,

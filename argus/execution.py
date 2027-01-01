@@ -26,7 +26,7 @@ def order_link_id(signal: dict) -> str:
         key: signal.get(key)
         for key in (
             "symbol", "category", "side", "entry", "stop",
-            "target", "horizon_days", "confidence",
+            "target", "horizon_minutes", "confidence",
         )
     }
     fields["quantity"] = signal.get("risk", {}).get("quantity")

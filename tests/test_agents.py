@@ -42,7 +42,7 @@ PROPOSAL = {
     "entry": 100,
     "stop": 95,
     "target": 115,
-    "horizon_days": 7,
+    "horizon_minutes": 240,
     "confidence": "medium",
     "rationale": "trend",
     "risks": ["volatility"],
@@ -249,7 +249,7 @@ class TestPipeline(unittest.TestCase):
             "indices": [],
         }
         linear_proposal = dict(
-            PROPOSAL, category="linear", side="sell", horizon_days=14
+            PROPOSAL, category="linear", side="sell", horizon_minutes=240
         )
         client = FakeClient([
             {"summary": "ok", "proposals": [linear_proposal]},

@@ -33,10 +33,10 @@ D = Decimal
 CONFIG = {
     "paper_equity": 1000,
     "risk": {
-        "risk_per_trade": 0.01,
-        "max_position_share": 0.34,
+        "risk_per_trade": 0.005,
+        "max_position_share": 0.20,
         "max_open_positions": 3,
-        "daily_loss_limit": 0.03,
+        "daily_loss_limit": 0.02,
         "monthly_loss_limit": 0.1,
         "min_reward_risk": 1.5,
         "spot_fee": 0.001,
@@ -49,7 +49,7 @@ CONFIG = {
         "interval_minutes": 240,
         "history_limit": 200,
         "min_history": 60,
-        "horizon_days": 7,
+        "horizon_minutes": 240,
         "funding_rate": 0.0001,
         "min_calibration_samples": 10,
     },

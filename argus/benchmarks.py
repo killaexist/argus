@@ -51,7 +51,7 @@ def _trade(
         "quantity": quantity,
         "opened_at_ms": opened_at_ms,
         "closed_at_ms": closed_at_ms,
-        "horizon_days": 0,
+        "horizon_minutes": 240,
         "close_reason": reason,
         "gross_pnl": gross,
         "fees": fees,

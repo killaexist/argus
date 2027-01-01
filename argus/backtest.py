@@ -39,7 +39,7 @@ def _exit_level(position: dict, candle, interval_ms: int):
             return target, "target", candle.timestamp_ms + interval_ms
 
     closed_ms = candle.timestamp_ms + interval_ms
-    deadline = position["opened_at_ms"] + position["horizon_days"] * DAY_MS
+    deadline = position["opened_at_ms"] + position["horizon_minutes"] * 60_000
 
     if closed_ms >= deadline:
         return candle.close, "horizon", closed_ms
@@ -83,7 +83,7 @@ def run_backtest(
 
     limits = RiskLimits.from_config(config.get("risk", {}))
     backtest_config = config.get("backtest", {})
-    horizon_days = int(backtest_config.get("horizon_days", 7))
+    horizon_minutes = int(backtest_config.get("horizon_minutes", 240))
     min_history = int(backtest_config.get("min_history", 60))
     min_samples = int(backtest_config.get("min_calibration_samples", 10))
     default_funding = Decimal(
@@ -190,7 +190,7 @@ def run_backtest(
                 entry=entry,
                 stop=stop,
                 target=target,
-                horizon_days=order["horizon_days"],
+                horizon_minutes=order["horizon_minutes"],
                 funding_rate=order["funding_rate"],
             )
             exposure = sum(
@@ -230,7 +230,7 @@ def run_backtest(
                 "requested_quantity": risk.quantity,
                 "partial_fill": quantity < risk.quantity,
                 "opened_at_ms": timestamp,
-                "horizon_days": order["horizon_days"],
+                "horizon_minutes": order["horizon_minutes"],
                 "funding_rate": order["funding_rate"],
                 "fee_rate": order["fee_rate"],
                 "slippage": limits.slippage,
@@ -272,7 +272,7 @@ def run_backtest(
                 "quantity": position["quantity"],
                 "opened_at_ms": position["opened_at_ms"],
                 "closed_at_ms": closed_ms,
-                "horizon_days": position["horizon_days"],
+                "horizon_minutes": position["horizon_minutes"],
                 "close_reason": reason,
                 "requested_quantity": position["requested_quantity"],
                 "filled_quantity": position["quantity"],
@@ -374,7 +374,7 @@ def run_backtest(
                 entry=entry,
                 stop=stop,
                 target=target,
-                horizon_days=horizon_days,
+                horizon_minutes=horizon_minutes,
                 funding_rate=funding_rate,
             )
             exposure = sum(
@@ -410,7 +410,7 @@ def run_backtest(
                     "confidence": confidence,
                     "atr_value": atr_value,
                     "execute_at_ms": timestamp + delay_bars * interval_ms,
-                    "horizon_days": horizon_days,
+                    "horizon_minutes": horizon_minutes,
                     "funding_rate": funding_rate,
                     "fee_rate": fee_rate,
                 }
@@ -434,7 +434,7 @@ def run_backtest(
                 "requested_quantity": risk.quantity,
                 "partial_fill": quantity < risk.quantity,
                 "opened_at_ms": timestamp + interval_ms,
-                "horizon_days": horizon_days,
+                "horizon_minutes": horizon_minutes,
                 "funding_rate": funding_rate,
                 "fee_rate": fee_rate,
                 "slippage": limits.slippage,
@@ -467,7 +467,7 @@ def run_backtest(
             "quantity": position["quantity"],
             "opened_at_ms": position["opened_at_ms"],
             "closed_at_ms": closed_ms,
-            "horizon_days": position["horizon_days"],
+            "horizon_minutes": position["horizon_minutes"],
             "close_reason": "end_of_data",
             "requested_quantity": position["requested_quantity"],
             "filled_quantity": position["quantity"],

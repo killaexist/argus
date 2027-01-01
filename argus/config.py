@@ -314,10 +314,10 @@ def _validate_external(config: dict) -> None:
     backtest = config.get("backtest")
 
     if backtest is not None:
-        horizon = backtest.get("horizon_days", 7)
+        horizon = backtest.get("horizon_minutes", 240)
 
-        if not isinstance(horizon, int) or not 1 <= horizon <= 14:
-            raise ValueError("backtest.horizon_days должен быть 1-14")
+        if not isinstance(horizon, int) or not 1 <= horizon <= 240:
+            raise ValueError("backtest.horizon_minutes должен быть 1-240")
 
         for key in (
             "interval_minutes",

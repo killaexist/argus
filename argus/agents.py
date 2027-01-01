@@ -108,7 +108,7 @@ def analyst_prompt(context: dict, max_proposals: int) -> str:
     return f"""Ты — Аналитик ARGUS CORE. Не вызывай инструменты, не читай файлы.
 Оцени только переданные наблюдения и предложи до {max_proposals} идей сделок.
 
-Правила: только spot buy по BTCUSDT, ETHUSDT, SOLUSDT, горизонт 1-14 дней.
+Правила: только spot buy по BTCUSDT, ETHUSDT, SOLUSDT, горизонт 4 часа (240 минут).
 Деривативы (linear, funding, open interest), курсы валют и индексы заморожены
 и в решения не входят. Уровни входа, стопа и цели рассчитывай от последней
 цены и ATR из данных; не выдумывай отсутствующие факты. Комиссии,
@@ -122,7 +122,7 @@ def analyst_prompt(context: dict, max_proposals: int) -> str:
 Верни строго JSON без markdown:
 {{"summary": "краткий вывод", "proposals": [{{"symbol": "BTCUSDT",
 "category": "spot", "side": "buy", "entry": 0, "stop": 0, "target": 0,
-"horizon_days": 7, "confidence": "medium", "rationale": "почему",
+"horizon_minutes": 240, "confidence": "medium", "rationale": "почему",
 "risks": ["риск"]}}]}}"""
 
 
@@ -190,7 +190,7 @@ def _normalize_proposals(raw: dict, max_proposals: int, allowed: set) -> list:
         if (key[0], key[1]) not in allowed:
             continue
 
-        required = ("entry", "stop", "target", "horizon_days", "confidence")
+        required = ("entry", "stop", "target", "horizon_minutes", "confidence")
 
         if any(item.get(field) is None for field in required):
             continue
@@ -222,7 +222,7 @@ def _build_signal(
         "entry": str(proposal["entry"]),
         "stop": str(proposal["stop"]),
         "target": str(proposal["target"]),
-        "horizon_days": int(proposal["horizon_days"]),
+        "horizon_minutes": int(proposal["horizon_minutes"]),
         "confidence": confidence,
         "funding_rate": str(funding_rate),
         "rationale": str(proposal.get("rationale", "")),
@@ -240,7 +240,7 @@ def _build_signal(
             entry=Decimal(signal["entry"]),
             stop=Decimal(signal["stop"]),
             target=Decimal(signal["target"]),
-            horizon_days=signal["horizon_days"],
+            horizon_minutes=signal["horizon_minutes"],
             funding_rate=funding_rate,
         )
         risk = evaluate(idea, account, limits)

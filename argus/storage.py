@@ -1158,3 +1158,166 @@ class SQLiteRepository:
             "approved_by": row[3],
             "updated_at_ms": row[4],
         }
+
+
+    def save_trade_decision(self, record: dict) -> None:
+        risk = record.get("risk") or {}
+        with self.connection:
+            self.connection.execute("""
+                INSERT INTO trade_decisions (
+                    decision_id, created_at_ms, symbol, category,
+                    action, confidence, horizon_minutes,
+                    probability, expected_value, expected_value_lower,
+                    data_time_ms, data_age_ms, model_versions, sources,
+                    arguments_for, arguments_against,
+                    revision_conditions, risk_approved, risk_reasons
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (decision_id) DO NOTHING
+            """, (
+                record["decision_id"],
+                int(record["created_at_ms"]),
+                record["symbol"],
+                record["category"],
+                record["action"],
+                record["confidence"],
+                int(record["horizon_minutes"]),
+                str(record["probability"]),
+                str(record["expected_value"]),
+                str(record["expected_value_lower"]),
+                record.get("data_time_ms"),
+                record.get("data_age_ms"),
+                json.dumps(
+                    record.get("model_versions", {}),
+                    ensure_ascii=False, sort_keys=True, default=str,
+                ),
+                json.dumps(
+                    record.get("sources", []),
+                    ensure_ascii=False, default=str,
+                ),
+                json.dumps(
+                    record.get("arguments_for", []),
+                    ensure_ascii=False, default=str,
+                ),
+                json.dumps(
+                    record.get("arguments_against", []),
+                    ensure_ascii=False, default=str,
+                ),
+                json.dumps(
+                    record.get("revision_conditions", []),
+                    ensure_ascii=False, default=str,
+                ),
+                1 if risk.get("approved") else 0,
+                json.dumps(
+                    risk.get("reasons", []),
+                    ensure_ascii=False, default=str,
+                ),
+            ))
+
+    def load_trade_decisions(self, limit: int = 100) -> list[dict]:
+        rows = self.connection.execute("""
+            SELECT
+                decision_id, created_at_ms, symbol, category,
+                action, confidence, horizon_minutes,
+                probability, expected_value, expected_value_lower,
+                data_time_ms, data_age_ms, model_versions, sources,
+                arguments_for, arguments_against,
+                revision_conditions, risk_approved, risk_reasons
+            FROM trade_decisions
+            ORDER BY created_at_ms DESC, decision_id DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+        return [
+            {
+                "decision_id": row[0],
+                "created_at_ms": row[1],
+                "symbol": row[2],
+                "category": row[3],
+                "action": row[4],
+                "confidence": row[5],
+                "horizon_minutes": row[6],
+                "probability": row[7],
+                "expected_value": row[8],
+                "expected_value_lower": row[9],
+                "data_time_ms": row[10],
+                "data_age_ms": row[11],
+                "model_versions": json.loads(row[12]),
+                "sources": json.loads(row[13]),
+                "arguments_for": json.loads(row[14]),
+                "arguments_against": json.loads(row[15]),
+                "revision_conditions": json.loads(row[16]),
+                "risk_approved": bool(row[17]),
+                "risk_reasons": json.loads(row[18]),
+            }
+            for row in reversed(rows)
+        ]
+
+    def save_risk_check(
+        self,
+        decision_id: str,
+        checked_at_ms: int,
+        risk: dict,
+        stage: str = "pretrade",
+    ) -> None:
+        with self.connection:
+            self.connection.execute("""
+                INSERT INTO risk_checks (
+                    decision_id, checked_at_ms, stage, approved,
+                    quantity, position_value, max_loss, reasons
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (decision_id, stage) DO UPDATE SET
+                    checked_at_ms = excluded.checked_at_ms,
+                    approved = excluded.approved,
+                    quantity = excluded.quantity,
+                    position_value = excluded.position_value,
+                    max_loss = excluded.max_loss,
+                    reasons = excluded.reasons
+            """, (
+                decision_id,
+                int(checked_at_ms),
+                stage,
+                1 if risk.get("approved") else 0,
+                str(risk.get("quantity", "0")),
+                str(risk.get("position_value", "0")),
+                str(risk.get("max_loss", "0")),
+                json.dumps(
+                    risk.get("reasons", []),
+                    ensure_ascii=False, default=str,
+                ),
+            ))
+
+    def load_risk_checks(
+        self, decision_id: str | None = None, limit: int = 100
+    ) -> list[dict]:
+        if decision_id is None:
+            rows = self.connection.execute("""
+                SELECT decision_id, checked_at_ms, stage, approved,
+                       quantity, position_value, max_loss, reasons
+                FROM risk_checks
+                ORDER BY checked_at_ms DESC, id DESC
+                LIMIT ?
+            """, (limit,)).fetchall()
+        else:
+            rows = self.connection.execute("""
+                SELECT decision_id, checked_at_ms, stage, approved,
+                       quantity, position_value, max_loss, reasons
+                FROM risk_checks
+                WHERE decision_id = ?
+                ORDER BY checked_at_ms DESC, id DESC
+                LIMIT ?
+            """, (decision_id, limit)).fetchall()
+        records = [
+            {
+                "decision_id": row[0],
+                "checked_at_ms": row[1],
+                "stage": row[2],
+                "approved": bool(row[3]),
+                "quantity": row[4],
+                "position_value": row[5],
+                "max_loss": row[6],
+                "reasons": json.loads(row[7]),
+            }
+            for row in reversed(rows)
+        ]
+        return records

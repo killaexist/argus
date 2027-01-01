@@ -71,6 +71,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - `analytics.py` — базовые метрики и анализ деривативов
 - `indicators.py` — RSI, ATR, EMA, SMA, MACD, VWAP, Bollinger, ADX, волатильность
 - `microstructure.py`, `regime.py`, `models.py` — спред/дисбаланс/CVD/проскальзывание, режим рынка, правила, логистическая регрессия и LightGBM (extra `ml`)
+- `decision.py` — Decision Engine: `BUY/SELL/HOLD/REDUCE/EXIT/WAIT/NO_TRADE`, EV и нижняя оценка EV, свежесть данных, отчёт решения и сохранение в `trade_decisions`/`risk_checks`
 - `risk.py` — детерминированный Risk Engine, `HARD_CAPS`, размер позиции
 - `agents.py` — конвейер Mozg CLI (сейчас 3 роли, цель — 6 через `LLMClient`)
 - `isolation.py` — окружение агентов по белому списку и очистка секретов для дочерних процессов

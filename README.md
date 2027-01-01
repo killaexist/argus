@@ -195,18 +195,21 @@ BYBIT_API_SECRET=ваш_secret
 
 ### Риск `risk`
 
-- `risk_per_trade` — доля капитала на сделку, по умолчанию 1%.
-- `max_position_share` — максимальная доля капитала в одной позиции, 34%.
-- `max_open_positions` — максимум одновременно открытых позиций и заявок.
-- `daily_loss_limit`, `monthly_loss_limit` — дневной и месячный стопы.
+- `risk_per_trade` — доля капитала на сделку, 0,5%.
+- `max_position_share` — максимальная доля капитала в одной позиции, 20%.
+- `max_open_positions` — максимум одновременно открытых позиций и заявок (3).
+- `daily_loss_limit` — дневной стоп 2%; `weekly_loss_limit` — недельный 5%; `monthly_loss_limit` — месячный 10%; `max_drawdown_limit` — максимальная просадка 10%.
+- `max_total_exposure` — суммарная экспозиция 30% (BTC/ETH/SOL коррелированы).
+- `max_spread` — лимит спреда 0,10%; `slippage` — оценка проскальзывания; `max_slippage` — лимит 0,20%.
+- `max_data_age_seconds` — максимальный возраст рыночных данных при решении, 10 с.
 - `min_reward_risk` — минимальное соотношение прибыль/риск после издержек.
 - `spot_fee`, `linear_fee` — комиссии Bybit; сверьте со своим тарифом.
-- `slippage` — оценка проскальзывания.
 - `min_order_value` — минимальная стоимость ордера.
 
-Конфиг не может ослабить жёсткие потолки из `argus/risk.py`. Например,
-риск на сделку не выше 2%, позиция не выше 50%, максимум 5 позиций,
-дневной стоп не выше 5%, месячный не выше 15%.
+Конфиг не может ослабить жёсткие потолки из `argus/risk.py`: значения выше
+лимитов ТЗ (0,5% риск, 20% позиция, 2% день, 5% неделя, 10% просадка,
+30% экспозиция, 0,10% спред, 0,20% проскальзывание, 10 с данные) будут
+отклонены.
 
 ### Капитал и агенты
 
@@ -227,7 +230,7 @@ BYBIT_API_SECRET=ваш_secret
 - `backtest.interval_minutes` — таймфрейм бэктеста, сейчас 240 минут.
 - `backtest.history_limit` — сколько свечей брать для истории.
 - `backtest.min_history` — минимум свечей для запуска.
-- `backtest.horizon_days` — горизонт сделки, допустимо 1–14 дней.
+- `backtest.horizon_minutes` — горизонт сделки в минутах, 1–240 (по умолчанию 240 = 4 ч).
 - `backtest.funding_rate` — оценка funding для linear в бэктесте.
 - `backtest.spread_bps`, `execution_delay_bars`, `max_participation_rate`, `walk_forward_train_bars`, `walk_forward_test_bars` — спред, задержка исполнения, доля объёма свечи и окна walk-forward.
 
@@ -236,6 +239,7 @@ BYBIT_API_SECRET=ваш_secret
 - `argus/benchmarks.py` — бенчмарки `no_trade`, `buy_and_hold`, `simple_strategy`, `no_ai` и рейтинг по итоговому капиталу.
 - `argus/experiments.py` — регистрация всех запусков бэктеста в таблице `experiments` (включая неудачные) с версиями кода, данных и конфига; `multiple_testing_correction` считает поправку Bonferroni.
 - `argus/champion.py` — предложения challenger (`challenger_proposals`) и смена чемпиона (`strategy_state`) только при улучшении метрики и подтверждении владельца `CONFIRM`.
+- `argus/decision.py` — объяснимое решение (`BUY/SELL/HOLD/REDUCE/EXIT/WAIT/NO_TRADE`), EV/нижняя оценка EV, проверка свежести данных (10 с) и риск-лимитов, отчёт «за/против» и сохранение в `trade_decisions`/`risk_checks`.
 
 ### Состояние в панели
 - Раздел «Состояние коллекторов и качество данных» показывает health-check (БД, диск, бэкапы), свежесть свечей, сделок, стакана, тикеров, новостей и FRED, профили источников, пропуски и выбросы.

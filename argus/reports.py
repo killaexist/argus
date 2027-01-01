@@ -293,7 +293,7 @@ def export_report(
             lines.extend([
                 "",
                 "| Рынок | Актив | Направление | Вход | Стоп | Цель "
-                "| Дней | Уверенность | Риск | Кол-во | R:R |",
+                "| Минут | Уверенность | Риск | Кол-во | R:R |",
                 "|---|---|---|---:|---:|---:|---:|---|---:|---:|",
             ])
 
@@ -303,7 +303,7 @@ def export_report(
                     f"| {item['category']} | {item['symbol']} "
                     f"| {item['side']} | {item['entry']} "
                     f"| {item['stop']} | {item['target']} "
-                    f"| {item['horizon_days']} | {item['confidence']} "
+                    f"| {item['horizon_minutes']} | {item['confidence']} "
                     f"| {'да' if risk.get('approved') else 'нет'} "
                     f"| {risk.get('quantity', '-')} "
                     f"| {risk.get('reward_risk', '-')} |"

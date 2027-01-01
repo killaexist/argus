@@ -350,7 +350,7 @@ function renderMain() {
   });
   table(signals, [
     ...MARKET, ["Направление", "side"], ["Вход", "entry"], ["Стоп", "stop"],
-    ["Цель", "target"], ["Дней", "horizon_days"], ["Уверенность", "confidence"],
+    ["Цель", "target"], ["Минут", "horizon_minutes"], ["Уверенность", "confidence"],
     ["Риск-движок", (item) => (item.risk && item.risk.approved ? "одобрено" : "отклонено")],
     ["Причины", (item) => ((item.risk && item.risk.reasons) || []).join("; ")],
     ["Обоснование", "rationale"],

@@ -119,10 +119,11 @@ class PaperEngine:
         cursor = self.connection.execute("""
             INSERT INTO paper_positions (
                 created_at_ms, symbol, category, side, confidence,
-                entry, stop, target, quantity, horizon_days,
+                entry, stop, target, quantity,
+                horizon_days, horizon_minutes,
                 funding_rate, fee_rate, slippage, status
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
         """, (
             now_ms,
             signal["symbol"],
@@ -133,7 +134,8 @@ class PaperEngine:
             str(signal["stop"]),
             str(signal["target"]),
             str(quantity),
-            int(signal["horizon_days"]),
+            max(1, (int(signal["horizon_minutes"]) + 1439) // 1440),
+            int(signal["horizon_minutes"]),
             str(signal.get("funding_rate", "0")),
             str(fee_rate),
             str(self.limits.slippage),
@@ -168,7 +170,7 @@ class PaperEngine:
 
         deadline = (
             position["opened_at_ms"]
-            + position["horizon_days"] * DAY_MS
+            + position["horizon_minutes"] * 60_000
         )
         closed_ms = candle.timestamp_ms + interval_ms
 
