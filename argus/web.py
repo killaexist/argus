@@ -3,6 +3,7 @@
 import argparse
 import hmac
 import json
+import re
 import secrets
 import subprocess
 import sys
@@ -128,6 +129,7 @@ def create_server(
     config_path: str = "config/core.json",
     client_factory=None,
     analysis_runner=None,
+    public_origin: str | None = None,
 ) -> ThreadingHTTPServer:
 
     csrf_token = secrets.token_urlsafe(32)
@@ -475,12 +477,13 @@ def create_server(
                 "reason": reason,
             })
 
-        def _origins(self) -> tuple[str, str]:
+        def _origins(self) -> tuple[str, ...]:
             port_number = self.server.server_address[1]
-            return (
+            local = (
                 f"http://{HOST}:{port_number}",
                 f"http://localhost:{port_number}",
             )
+            return local + ((public_origin,) if public_origin else ())
 
         def _valid_host(self) -> bool:
             port_number = self.server.server_address[1]
@@ -532,13 +535,23 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="ARGUS CORE — Web")
     parser.add_argument("--config", default="config/core.json")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument(
+        "--public-origin",
+        help="https://домен обратного прокси с авторизацией",
+    )
     args = parser.parse_args()
+
+    if args.public_origin and not re.fullmatch(
+        r"https://[a-z0-9.-]+(:\d+)?", args.public_origin
+    ):
+        parser.error("--public-origin: ожидается https://домен без пути")
 
     config = load_config(args.config)
     server = create_server(
         config["reports_directory"],
         args.port,
         config_path=args.config,
+        public_origin=args.public_origin,
     )
     print(f"http://{HOST}:{server.server_address[1]}  (Ctrl+C — выход)")
 

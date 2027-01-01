@@ -230,6 +230,32 @@ class TestWeb(unittest.TestCase):
         self.assertEqual(data["reason"], "csrf")
         self.assertIn("Обновите страницу", data["error"])
 
+    def test_public_origin_only_when_configured(self):
+        server = create_server(
+            self.temp.name, 0, config_path=str(self.config_path),
+            public_origin="https://argus.example",
+        )
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        original, self.server = self.server, server
+
+        try:
+            self.assertEqual(self.post(
+                "/api/unknown", origin="https://argus.example"
+            )[0], 404)
+            self.assertEqual(self.post(
+                "/api/unknown", origin="https://evil.example"
+            )[0], 403)
+        finally:
+            self.server = original
+            server.shutdown()
+            server.server_close()
+            thread.join()
+
+        self.assertEqual(self.post(
+            "/api/unknown", origin="https://argus.example"
+        )[0], 403)
+
     def test_localhost_origin_accepted(self):
         port = self.server.server_address[1]
         status, _ = self.post(
