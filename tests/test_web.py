@@ -53,6 +53,19 @@ class FakeClient:
             "availableBalance": "59000",
         }]}]}
 
+    def coins_balance(self, account_type, coins=None):
+        if account_type == "UNIFIED":
+            return {"balance": [
+                {"coin": coin, "transferBalance": "59000"} for coin in coins
+            ]}
+
+        return {"balance": [
+            {"coin": "EUR", "walletBalance": "25", "transferBalance": "25"},
+        ]}
+
+    def convert_coins(self, account_type, side):
+        return {"coins": [{"coin": "EUR", "coinType": "fiat"}]}
+
     def instrument(self, symbol, category):
         return INSTRUMENT
 
@@ -228,6 +241,16 @@ class TestWeb(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(data["balances"][0]["coin"], "USDT")
         self.assertEqual(data["balances"][0]["walletBalance"], "60000")
+
+    def test_testnet_accounts(self):
+        status, data = self.get("/api/testnet/accounts")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [item["type"] for item in data["accounts"]], ["UNIFIED", "FUND"]
+        )
+        self.assertEqual(data["accounts"][0]["coins"][0]["coin"], "USDT")
+        self.assertEqual(data["accounts"][1]["coins"][0]["kind"], "fiat")
 
     def test_order_preview_confirm_and_replay_guard(self):
         self.write_signal_report()

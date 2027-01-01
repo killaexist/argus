@@ -13,6 +13,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .assets import account_overview
 from .bybit_auth import BybitTestnetClient, load_env
 from .config import load_config
 from .execution import build_order, order_link_id, testnet_status
@@ -172,6 +173,8 @@ def create_server(
                     self._send_json(HTTPStatus.OK, report)
                 elif path == "/api/testnet/status":
                     self._send_json(HTTPStatus.OK, testnet_status(client()))
+                elif path == "/api/testnet/accounts":
+                    self._send_json(HTTPStatus.OK, account_overview(client()))
                 elif path in STATIC_FILES:
                     name, content_type = STATIC_FILES[path]
                     self._send(

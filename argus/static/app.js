@@ -5,6 +5,7 @@ const state = {
   report: null,
   tab: "main",
   orders: [],
+  accounts: null,
   pendingOrder: null,
   polling: false,
   toastTimer: null,
@@ -348,25 +349,56 @@ function renderPaper() {
   table(history, tradeColumns(), (data.trades || []).slice().reverse());
 }
 
+function kindBadge(kind) {
+  return element("span", kind === "fiat" ? "фиат" : "крипто", `kind kind-${kind}`);
+}
+
+function renderAccounts(data) {
+  const target = clear(document.getElementById("balances"));
+  (data.warnings || []).forEach((text) => target.append(element("p", text, "muted")));
+  const grid = element("div", undefined, "accounts");
+  data.accounts.forEach((account) => {
+    const card = element("article", undefined, "account-card");
+    const head = element("div", undefined, "account-head");
+    const title = element("div");
+    title.append(element("h3", account.name), element("span", account.type, "account-type"));
+    head.append(title);
+    const total = element("div", undefined, "account-total");
+    total.append(element("div", "Оценка", "metric-label"));
+    total.append(element("div", account.totalUsd == null ? "—" : `${metricValue(account.totalUsd)} $`, "metric-value"));
+    head.append(total);
+    card.append(head);
+    if (account.error) {
+      card.append(element("p", account.error, "empty"));
+    } else {
+      if (account.availableUsd != null) {
+        card.append(element("p", `Доступно для торговли: ${metricValue(account.availableUsd)} $`, "muted"));
+      }
+      table(card, [
+        ["Монета", "coin"], ["Тип", (item) => kindBadge(item.kind)],
+        ["Баланс", (item) => metricValue(item.walletBalance)],
+        ["К переводу", (item) => (item.transferBalance == null ? "—" : metricValue(item.transferBalance))],
+        ["В ордерах", (item) => (item.locked == null ? "—" : metricValue(item.locked))],
+        ["Оценка", (item) => (item.usdValue == null ? "—" : metricValue(item.usdValue))],
+      ], account.coins);
+    }
+    grid.append(card);
+  });
+  target.append(grid);
+}
+
 async function refreshBalance() {
   const target = document.getElementById("balances");
   const refresh = document.getElementById("refresh-balance");
   refresh.disabled = true;
-  clear(target).append(element("p", "Запрос к Testnet…", "muted"));
+  target.classList.add("loading");
   try {
-    const data = await api("/api/testnet/status");
-    clear(target);
-    if (!data.balances.length) {
-      target.append(element("p", "Ненулевых балансов нет", "empty"));
-    } else {
-      metrics(target, data.balances.flatMap((item) => [
-        [`${item.coin} · баланс`, item.walletBalance],
-        [`${item.coin} · доступно`, item.availableBalance],
-      ]));
-    }
+    state.accounts = await api("/api/testnet/accounts");
+    renderAccounts(state.accounts);
   } catch (error) {
     clear(target).append(element("p", error.message, "empty"));
   } finally {
+    target.classList.remove("loading");
     refresh.disabled = false;
   }
 }
@@ -433,14 +465,16 @@ function renderTestnet() {
   head.append(description);
   panel.append(head);
 
-  const balance = section(panel, "Баланс");
-  const refresh = button("Обновить баланс", "secondary", refreshBalance);
+  const balance = section(panel, "Счета и валюты");
+  balance.append(element("p", "Единый торговый счёт используется для торговли spot и linear, счёт финансирования — для хранения, конвертации и фиата.", "muted"));
+  const refresh = button("Обновить счета", "secondary", refreshBalance);
   refresh.id = "refresh-balance";
   balance.append(refresh);
-  const balances = element("div");
+  const balances = element("div", undefined, "balances");
   balances.id = "balances";
-  balances.append(element("p", "Нажмите «Обновить баланс»", "muted"));
   balance.append(balances);
+  if (state.accounts) renderAccounts(state.accounts);
+  else refreshBalance();
 
   const execution = section(panel, "Ордера по последним сигналам");
   const enabled = state.session && state.session.testnet_execution;

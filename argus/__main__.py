@@ -8,8 +8,10 @@ import time
 from . import __version__
 from .agents import run_pipeline
 from .analytics import analyze, analyze_derivatives
+from .assets import account_overview
 from .backtest import run_backtest
 from .bybit import BybitCollector
+from .bybit_auth import BybitTestnetClient, load_env
 from .config import load_config
 from .execution import execute_signals, testnet_status
 from .external import ExternalCollector
@@ -212,7 +214,10 @@ def main() -> int:
 
     if args.testnet_status:
         try:
-            status = testnet_status()
+            load_env()
+            client = BybitTestnetClient()
+            status = testnet_status(client)
+            status.update(account_overview(client))
             print(json.dumps(status, ensure_ascii=False, indent=2))
             return 0
         except Exception as error:

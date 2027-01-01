@@ -15,6 +15,10 @@ from urllib.request import Request, urlopen
 
 TESTNET_BASE_URL = "https://api-testnet.bybit.com"
 ALLOWED_CATEGORIES = ("spot", "linear")
+ASSET_ACCOUNTS = {
+    "UNIFIED": "eb_convert_uta",
+    "FUND": "eb_convert_funding",
+}
 
 
 def load_env(path: str = ".env") -> dict:
@@ -90,6 +94,16 @@ class BybitTestnetClient:
     def _check_symbol(symbol: str) -> None:
         if not re.fullmatch(r"[A-Z0-9]{2,30}", symbol):
             raise ValueError("Некорректный символ")
+
+    @staticmethod
+    def _check_coin(coin: str) -> None:
+        if not isinstance(coin, str) or not re.fullmatch(r"[A-Z0-9]{1,20}", coin):
+            raise ValueError("Некорректная монета")
+
+    @staticmethod
+    def _check_account(account_type: str) -> None:
+        if account_type not in ASSET_ACCOUNTS:
+            raise ValueError("Допускаются только счета UNIFIED и FUND")
 
     @staticmethod
     def _check_category(category: str) -> None:
@@ -182,6 +196,43 @@ class BybitTestnetClient:
             "GET",
             "/v5/account/wallet-balance",
             {"accountType": account_type},
+        )
+
+    def coins_balance(
+        self,
+        account_type: str,
+        coins: list[str] | None = None,
+    ) -> dict:
+        self._check_account(account_type)
+        params = {"accountType": account_type}
+
+        if coins:
+            if len(coins) > 10:
+                raise ValueError("Не больше 10 монет за запрос")
+
+            for coin in coins:
+                self._check_coin(coin)
+
+            params["coin"] = ",".join(coins)
+        elif account_type == "UNIFIED":
+            raise ValueError("Для UNIFIED нужен список монет")
+
+        return self._request(
+            "GET",
+            "/v5/asset/transfer/query-account-coins-balance",
+            params,
+        )
+
+    def convert_coins(self, account_type: str, side: int) -> dict:
+        self._check_account(account_type)
+
+        if side not in (0, 1):
+            raise ValueError("side должен быть 0 или 1")
+
+        return self._request(
+            "GET",
+            "/v5/asset/exchange/query-coin-list",
+            {"accountType": ASSET_ACCOUNTS[account_type], "side": side},
         )
 
     def instrument(self, symbol: str, category: str) -> dict:
