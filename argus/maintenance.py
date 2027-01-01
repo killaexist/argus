@@ -1,0 +1,88 @@
+"""CLI обслуживания: health, backup, restore, retention, archive."""
+
+import argparse
+import json
+
+from .archive import export_history_archive
+from .backup import backup_database, restore_backup
+from .config import load_config
+from .health import run_health_check
+from .retention import purge_old_stream_data
+from .storage import SQLiteRepository
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="ARGUS CORE — обслуживание и проверки"
+    )
+    parser.add_argument("--config", default="config/core.json")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    commands.add_parser("health", help="Проверить БД, диск и качество")
+    commands.add_parser("backup", help="Сделать и проверить бэкап БД")
+    restore = commands.add_parser("restore", help="Восстановить БД из копии")
+    restore.add_argument("source")
+    restore.add_argument("target")
+    commands.add_parser(
+        "retention", help="Удалить устаревшие сделки/стакан/тикеры"
+    )
+    commands.add_parser("archive", help="Выгрузить историю в Parquet")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    config = load_config(args.config)
+    maintenance = config.get("maintenance", {})
+    database = config.get("database", "data/argus.sqlite3")
+
+    if args.command == "restore":
+        result = restore_backup(args.source, args.target)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if result.get("ok") else 1
+
+    if args.command == "backup":
+        result = backup_database(
+            database,
+            maintenance.get("backup_directory", "backups"),
+            keep=int(maintenance.get("backup_keep", 7)),
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if result.get("ok") else 1
+
+    storage = SQLiteRepository(database)
+
+    try:
+        if args.command == "health":
+            result = run_health_check(
+                storage, config, db_path=database
+            )
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result["status"] == "ok" else 1
+
+        if args.command == "retention":
+            result = purge_old_stream_data(
+                storage,
+                maintenance.get("stream_retention_days", 30),
+            )
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
+
+        if args.command == "archive":
+            result = export_history_archive(
+                storage,
+                maintenance.get(
+                    "archive_directory", "data/archive"
+                ),
+            )
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
+
+    finally:
+        storage.close()
+
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

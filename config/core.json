@@ -85,6 +85,16 @@
     "realtime_start": "1776-07-04",
     "realtime_end": "9999-12-31"
   },
+  "maintenance": {
+    "stream_retention_days": 30,
+    "min_free_mb": 100,
+    "backup_directory": "backups",
+    "backup_keep": 7,
+    "archive_directory": "data/archive",
+    "log_file": "logs/argus.jsonl",
+    "log_max_bytes": 1000000,
+    "log_backup_count": 5
+  },
   "quality": {
     "outlier_percent": 20.0,
     "stale_after_intervals": 3,

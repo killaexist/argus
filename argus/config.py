@@ -182,6 +182,60 @@ def _validate_external(config: dict) -> None:
                         f"macro.{name} должен быть в формате YYYY-MM-DD"
                     ) from error
 
+    maintenance = config.get("maintenance")
+
+    if maintenance is not None:
+        if not isinstance(maintenance, dict):
+            raise ValueError("maintenance должен быть объектом")
+
+        retention_days = maintenance.get("stream_retention_days", 30)
+
+        if (
+            not isinstance(retention_days, (int, float))
+            or isinstance(retention_days, bool)
+            or retention_days < 0
+        ):
+            raise ValueError(
+                "maintenance.stream_retention_days должен быть >= 0"
+            )
+
+        min_free_mb = maintenance.get("min_free_mb", 100)
+
+        if (
+            not isinstance(min_free_mb, (int, float))
+            or isinstance(min_free_mb, bool)
+            or min_free_mb <= 0
+        ):
+            raise ValueError(
+                "maintenance.min_free_mb должен быть положительным"
+            )
+
+        for key, minimum in (
+            ("backup_keep", 1),
+            ("log_max_bytes", 1),
+            ("log_backup_count", 0),
+        ):
+            value = maintenance.get(key)
+
+            if value is not None and (
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value < minimum
+            ):
+                raise ValueError(
+                    f"maintenance.{key} должен быть >= {minimum}"
+                )
+
+        for key in (
+            "backup_directory", "archive_directory", "log_file"
+        ):
+            value = maintenance.get(key)
+
+            if value is not None and (
+                not isinstance(value, str) or not value.strip()
+            ):
+                raise ValueError(f"maintenance.{key} должен быть строкой")
+
     quality = config.get("quality")
 
     if quality is not None:

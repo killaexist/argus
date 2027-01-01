@@ -39,6 +39,10 @@ python3 -m argus --testnet-status    # счета Bybit Testnet в JSON
 python3 -m argus.web                 # панель http://127.0.0.1:8765
 python3 -m argus.web --public-origin https://домен   # за TLS-прокси, требует пароль
 python3 -m argus.auth set-password   # пароль панели (хэш в data/web_auth.json)
+python3 -m argus.maintenance health   # health-check (БД, диск, качество, бэкапы)
+python3 -m argus.maintenance backup   # бэкап БД с проверкой восстановления
+python3 -m argus.maintenance retention  # очистка старого потока
+python3 -m argus.maintenance archive  # Parquet-архив (нужен extra archive)
 .venv/bin/pytest
 .venv/bin/ruff check .
 .venv/bin/mypy
@@ -48,6 +52,7 @@ node --check argus/static/app.js
 Dev-инструменты ставятся в `.venv` (системный Python остаётся без зависимостей):
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+# Parquet-архив (опционально): .venv/bin/pip install -e '.[dev,archive]'
 ```
 Проверки перед коммитом: `.venv/bin/pytest`, `.venv/bin/ruff check .`, `.venv/bin/mypy`, `node --check argus/static/app.js`.
 
@@ -60,6 +65,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - `external.py` — RSS/Atom-новости и объявления Bybit, FRED с vintages, курсы валют, фондовые индексы
 - `domain.py` — dataclass-модели и их валидация
 - `storage.py` — SQLite-репозиторий; схема в версионированных миграциях `migrations/` (`migrations.py`)
+- `logs.py`, `backup.py`, `retention.py`, `archive.py`, `health.py`, `maintenance.py` — JSONL-логи с маскировкой, бэкап/восстановление, срок хранения потока, Parquet-архив, health-check и CLI обслуживания
 - `analytics.py`, `indicators.py` — метрики, RSI, ATR, EMA, тренд по таймфреймам
 - `risk.py` — детерминированный Risk Engine, `HARD_CAPS`, размер позиции
 - `agents.py` — конвейер Mozg CLI (сейчас 3 роли, цель — 6 через `LLMClient`)

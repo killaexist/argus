@@ -230,12 +230,21 @@ BYBIT_API_SECRET=ваш_secret
 - `backtest.horizon_days` — горизонт сделки, допустимо 1–14 дней.
 - `backtest.funding_rate` — оценка funding для linear в бэктесте.
 
+### Обслуживание, логи и архив
+- `python3 -m argus.maintenance health` — JSON-проверка БД, свободного места, качества данных и бэкапов.
+- `python3 -m argus.maintenance backup` — бэкап SQLite в `backups/` с проверкой целостности и пробным восстановлением.
+- `python3 -m argus.maintenance restore <копия> <цель>` — восстановление и проверка.
+- `python3 -m argus.maintenance retention` — удаление сделок/стакана/тикеров старше `stream_retention_days`.
+- `python3 -m argus.maintenance archive` — выгрузка истории в Parquet (`data/archive/`); требует optional extra: `.venv/bin/pip install -e '.[dev,archive]'`.
+- Структурированные JSON-логи пишутся в `logs/argus.jsonl` с ротацией; секреты маскируются.
+
 ### Новости, валюты, индексы
 
 - `news.feeds` — RSS/Atom-источники (СМИ, SEC, CFTC, ФРС), `limit_per_feed`, `report_limit`.
 - `news.bybit_announcements` — объявления Bybit через официальный публичный API (`enabled`, `locale`, `limit`).
 - `macro` — ряды FRED (`DFF`, `CPIAUCSL`, `PCEPI`, `PAYEMS`, `DGS10`), `observation_start`, `realtime_start`, `realtime_end`. Ключ `FRED_API_KEY` — в `.env` (см. `.env.example`); сохраняются все пересмотры (vintages).
 - `quality` — пороги проверки качества: `outlier_percent`, `stale_after_intervals`, `stream_stale_after_seconds`. Результат попадает в раздел «Качество данных» JSON/Markdown-отчёта: пропуски, выбросы, устаревшие ряды, кластеры перепечаток и профили источников.
+- `maintenance` — срок хранения сырых потока (`stream_retention_days`, по умолчанию 30 дней), `min_free_mb`, каталоги бэкапов/архива/логов и ротация логов.
 - `currencies.base`, `currencies.quotes` — базовая валюта и список котировок.
 - `indices.symbols` — тикеры индексов CNBC (`.SPX`, `.IXIC`, `.DJI`).
 

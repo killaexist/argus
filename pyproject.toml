@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "argus-core"
 version = "0.7.0"
@@ -11,6 +15,12 @@ dev = [
     "ruff>=0.17",
     "mypy>=2",
 ]
+archive = [
+    "pyarrow>=15",
+]
+
+[tool.setuptools.packages.find]
+include = ["argus*"]
 
 [tool.ruff]
 line-length = 88
@@ -27,6 +37,10 @@ lines-after-imports = 2
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[[tool.mypy.overrides]]
+module = ["pyarrow.*"]
+ignore_missing_imports = true
 
 [tool.mypy]
 python_version = "3.12"

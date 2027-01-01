@@ -18,9 +18,11 @@ from .config import load_config
 from .execution import execute_signals, testnet_status
 from .external import ExternalCollector
 from .indicators import build_features
+from .logs import configure_logging, log_event
 from .paper import PaperEngine, write_monthly_reports
 from .quality import build_quality_report
 from .reports import export_report
+from .retention import purge_old_stream_data
 from .storage import SQLiteRepository
 
 
@@ -286,6 +288,17 @@ def main() -> int:
     args = parser.parse_args()
 
     config = load_config(args.config)
+    maintenance = config.get("maintenance", {})
+    logger = configure_logging(
+        maintenance.get("log_file", "logs/argus.jsonl"),
+        max_bytes=int(maintenance.get("log_max_bytes", 1_000_000)),
+        backup_count=int(maintenance.get("log_backup_count", 5)),
+    )
+    log_event(
+        logger,
+        "run_start",
+        mode="offline" if args.offline else "online",
+    )
 
     if args.testnet_status:
         try:
@@ -371,6 +384,24 @@ def main() -> int:
         )
 
         now_ms = int(time.time() * 1000)
+        retention_days = maintenance.get("stream_retention_days", 30)
+
+        if not args.offline and retention_days > 0:
+            try:
+                purged = purge_old_stream_data(
+                    storage, retention_days, now_ms
+                )
+                log_event(logger, "retention", **purged)
+            except Exception as error:
+                errors.append({
+                    "category": "maintenance",
+                    "symbol": "retention",
+                    "error": str(error),
+                })
+                print(
+                    f"[ERROR] retention: {error}", file=sys.stderr
+                )
+
         quality = None
 
         try:
@@ -514,6 +545,17 @@ def main() -> int:
                     "error": str(error),
                 })
                 print(f"[ERROR] testnet: {error}", file=sys.stderr)
+
+        for item in errors:
+            log_event(logger, "error", **item)
+
+        log_event(
+            logger,
+            "run_end",
+            results=len(results),
+            errors=len(errors),
+            signals=len((agents or {}).get("signals", [])),
+        )
 
     finally:
         storage.close()
