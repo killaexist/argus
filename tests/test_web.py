@@ -215,9 +215,30 @@ class TestWeb(unittest.TestCase):
 
     def test_post_requires_csrf_and_origin(self):
         self.assertEqual(self.post("/api/analysis", secure=False)[0], 403)
-        self.assertEqual(self.post(
-            "/api/analysis", origin="https://evil.example"
-        )[0], 403)
+
+        status, data = self.post("/api/analysis", origin="https://evil.example")
+        self.assertEqual(status, 403)
+        self.assertEqual(data["reason"], "origin")
+
+        port = self.server.server_address[1]
+        status, data = self.request("POST", "/api/analysis", {}, {
+            "Content-Type": "application/json",
+            "Origin": f"http://localhost:{port}",
+            "X-CSRF-Token": "stale-token",
+        })
+        self.assertEqual(status, 403)
+        self.assertEqual(data["reason"], "csrf")
+        self.assertIn("Обновите страницу", data["error"])
+
+    def test_localhost_origin_accepted(self):
+        port = self.server.server_address[1]
+        status, _ = self.post(
+            "/api/testnet/transfer",
+            {"fromAccount": "FUND", "toAccount": "UNIFIED", "coin": "EUR",
+             "amount": "0", "confirmation": "CONFIRM"},
+            origin=f"http://localhost:{port}",
+        )
+        self.assertEqual(status, 400)
 
     def test_post_requires_json(self):
         status, session = self.get("/api/session")

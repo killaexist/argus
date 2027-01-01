@@ -60,14 +60,18 @@ function toast(message, error = false) {
   state.toastTimer = setTimeout(() => { node.hidden = true; }, 5000);
 }
 
-async function api(path, options = {}) {
+async function api(path, options = {}, retried = false) {
   const request = { ...options, headers: { ...(options.headers || {}) } };
   if (options.method === "POST") {
     request.headers["Content-Type"] = "application/json";
     request.headers["X-CSRF-Token"] = state.session.csrf_token;
   }
   const response = await fetch(path, request);
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 403 && data.reason === "csrf" && !retried) {
+    state.session = await api("/api/session");
+    return api(path, options, true);
+  }
   if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
   return data;
 }

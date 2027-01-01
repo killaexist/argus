@@ -245,15 +245,24 @@ def create_server(
             if not self._valid_host():
                 return
 
-            origins = self._origins()
+            origin = self.headers.get("Origin")
 
-            if (
-                self.headers.get("Origin") not in origins
-                or not hmac.compare_digest(
-                    self.headers.get("X-CSRF-Token", ""), csrf_token
+            if origin not in self._origins():
+                self._reject(
+                    "origin",
+                    f"Запрос с неразрешённого адреса {origin or '(без Origin)'}. "
+                    f"Откройте интерфейс по адресу {self._origins()[0]}",
                 )
+                return
+
+            if not hmac.compare_digest(
+                self.headers.get("X-CSRF-Token", "").encode(),
+                csrf_token.encode(),
             ):
-                self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                self._reject(
+                    "csrf",
+                    "Сессия устарела: сервер перезапущен. Обновите страницу",
+                )
                 return
 
             content_type = self.headers.get("Content-Type", "").split(";")[0]
@@ -454,6 +463,18 @@ def create_server(
                 "exchangeStatus": result.get("exchangeStatus"),
             })
 
+        def _reject(self, reason: str, message: str):
+            sys.stderr.write(
+                f"[argus.web] 403 {reason}: {self.command} "
+                f"{self.path.split('?', 1)[0]} "
+                f"Host={self.headers.get('Host')!r} "
+                f"Origin={self.headers.get('Origin')!r}\n"
+            )
+            self._send_json(HTTPStatus.FORBIDDEN, {
+                "error": message,
+                "reason": reason,
+            })
+
         def _origins(self) -> tuple[str, str]:
             port_number = self.server.server_address[1]
             return (
@@ -471,7 +492,11 @@ def create_server(
             if self.headers.get("Host") in allowed:
                 return True
 
-            self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+            self._reject(
+                "host",
+                f"Неразрешённый адрес {self.headers.get('Host')!r}. "
+                f"Откройте http://{allowed[0]}",
+            )
             return False
 
         def _send_json(self, status: HTTPStatus, payload: dict):
