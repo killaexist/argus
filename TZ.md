@@ -146,11 +146,11 @@ flowchart TD
 - `QUAL-03` `[x]` Каждая новость получает `source_type`, `source_reliability`, `verified` по профилю источника (регулятор/биржа — `high` и `verified`, СМИ — `medium` без подтверждения).
 
 ### 6.3 Аналитика и модели
-- `ANL-01` `[~]` RSI, MACD, EMA, SMA, ATR, VWAP, Bollinger, ADX, волатильность (есть: RSI, EMA, SMA, ATR, волатильность; нет: MACD, VWAP, Bollinger, ADX).
+- `ANL-01` `[x]` RSI, MACD, EMA, SMA, ATR, VWAP, Bollinger, ADX, волатильность — в `argus/indicators.py`, эталонные тесты в `tests/test_indicators.py`.
 - `ANL-02` `[ ]` Спред, дисбаланс стакана, CVD, оценка проскальзывания.
 - `ANL-03` `[~]` Режим рынка: `trend_up`, `trend_down`, `range`, `high_vol`, `unknown`; сначала простые правила (есть: тренд по таймфреймам).
 - `ANL-04` `[ ]` Модели по возрастанию сложности: правила → Logistic Regression → LightGBM. Сложная модель принимается, только если лучше простой вне выборки.
-- `ANL-05` `[ ]` Признаки считаются только по данным с `available_at <= t`; есть тест на отсутствие утечки будущего.
+- `ANL-05` `[~]` Признаки считаются только по данным с `available_at <= t`; есть тест на отсутствие утечки будущего (`build_features(..., as_of_ms)` и `analyze(..., as_of_ms)`; осталось применить к микроструктуре и режиму).
 
 ### 6.4 Лаборатория стратегий
 - `LAB-01` `[~]` Backtest, walk-forward, отложенная выборка, Monte Carlo, стресс-тест (есть: детерминированный бэктест).

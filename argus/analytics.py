@@ -6,9 +6,14 @@ from itertools import pairwise
 from statistics import pstdev
 
 from .domain import Candle, FundingRate, OpenInterest
+from .indicators import select_available_candles
 
 
-def analyze(candles: list[Candle]) -> dict:
+def analyze(
+    candles: list[Candle], as_of_ms: int | None = None
+) -> dict:
+    if as_of_ms is not None:
+        candles = select_available_candles(candles, as_of_ms)
 
     if len(candles) < 21:
         raise ValueError(
