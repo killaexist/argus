@@ -225,6 +225,9 @@ class PaperEngine:
                 if candle.timestamp_ms < position["created_at_ms"]:
                     continue
 
+                if candle.timestamp_ms >= position["created_at_ms"] + ttl_ms:
+                    break
+
                 fill = self._fill_price(position, candle)
 
                 if fill is None:

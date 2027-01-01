@@ -168,6 +168,17 @@ class TestPaper(unittest.TestCase):
         self.assertEqual(statuses[0]["status"], "expired")
 
 
+    def test_pending_not_filled_after_ttl(self):
+        self.storage.save([
+            make_candle(0, D(101), low=D("100.5"), high=D(102)),
+            make_candle(49, D(100), low=D(99), high=D(101)),
+        ])
+        self.engine.register_signal(signal(), BASE_MS)
+        self.engine.update_positions(BASE_MS + 50 * STEP_MS)
+
+        self.assertEqual(self.engine._all_positions()[0]["status"], "expired")
+
+
 class TestBacktest(unittest.TestCase):
 
     def make_series(self, category="spot", count=180):

@@ -42,6 +42,8 @@
 - [x] Этап 5 — paper trading и бэктест, месячная отчётность и калибровка уверенности
 - [x] Этап 6a — Bybit Testnet: подписанный клиент, ручное CONFIRM, mainnet запрещён
 - [ ] Этап 6 — реальные ордера Bybit с ручным подтверждением
+- [x] Этап 7a — локальный веб-интерфейс только для просмотра (127.0.0.1)
+- [ ] Этап 7b — запуск анализа и подтверждение testnet-ордеров из веба (нужны токен, CSRF, проверка Origin)
 
 ## Команды
 
@@ -49,6 +51,7 @@
 python3 -m argus             # сбор данных и отчёт
 python3 -m argus --offline   # анализ по сохранённым данным
 python3 -m unittest discover -s tests
+python3 -m argus.web         # веб-интерфейс http://127.0.0.1:8765
 ```
 
 `pytest` и `ruff` в окружении не установлены.
@@ -66,6 +69,7 @@ python3 -m unittest discover -s tests
 - `argus/backtest.py` — детерминированный бэктест
 - `argus/performance.py` — метрики результативности и калибровка уверенности
 - `argus/reports.py` — отчёты JSON/Markdown
+- `argus/web.py`, `argus/static/` — веб-интерфейс только для чтения последнего JSON-отчёта
 - `argus/config.py` — загрузка и защитная проверка `config/core.json`
 - `argus/external.py` — RSS-новости, курсы валют, фондовые индексы
 - `argus/bybit_auth.py` — подписанный клиент только Bybit Testnet
