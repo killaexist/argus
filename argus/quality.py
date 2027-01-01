@@ -167,6 +167,7 @@ def build_quality_report(repo, config: dict, now_ms: int) -> dict:
     stale = []
     markets = config.get("markets", {})
     streams = []
+    candle_status = []
 
     for category, symbols in markets.items():
         for symbol in symbols:
@@ -210,6 +211,12 @@ def build_quality_report(repo, config: dict, now_ms: int) -> dict:
                 status = freshness(
                     latest_close_ms, now_ms, max_age_ms
                 )
+                candle_status.append({
+                    "category": category,
+                    "symbol": symbol,
+                    "interval": interval,
+                    **status,
+                })
 
                 if status["stale"]:
                     stale.append({
@@ -286,12 +293,39 @@ def build_quality_report(repo, config: dict, now_ms: int) -> dict:
             "verified": True,
         })
 
+    macro_status = []
+    macro_config = config.get("macro", {})
+
+    if macro_config.get("enabled"):
+        for entry in macro_config.get("series", []):
+            if not isinstance(entry, dict) or not entry.get("id"):
+                continue
+
+            series_id = str(entry["id"]).strip()
+            macro_status.append({
+                "series_id": series_id,
+                "category": str(entry.get("category", "macro")),
+                "latest_available_at_ms": repo.latest_macro_timestamp(
+                    series_id
+                ),
+            })
+
+    collectors = {
+        "candles": candle_status,
+        "streams": streams,
+        "news": {
+            "latest_published_at_ms": repo.latest_news_timestamp(),
+        },
+        "macro": macro_status,
+    }
+
     return {
         "generated_at_ms": now_ms,
         "gaps": gaps,
         "outliers": outliers,
         "stale": stale,
         "streams": streams,
+        "collectors": collectors,
         "news": {
             "articles": articles,
             "clusters": clusters,

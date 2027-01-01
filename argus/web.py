@@ -27,8 +27,11 @@ from .auth import Authenticator, AuthError
 from .bybit_auth import BybitTestnetClient
 from .config import load_config
 from .execution import build_order, order_link_id, testnet_status
+from .health import run_health_check
 from .isolation import without_secrets
 from .policy import is_tradable
+from .quality import build_quality_report
+from .storage import SQLiteRepository
 
 
 HOST = "127.0.0.1"
@@ -176,6 +179,29 @@ def create_server(
 
         return BybitTestnetClient.from_env_file()
 
+    def quality_report() -> dict:
+        settings = config()
+        storage = SQLiteRepository(settings["database"])
+
+        try:
+            return build_quality_report(
+                storage, settings, int(time.time() * 1000)
+            )
+        finally:
+            storage.close()
+
+    def health_report() -> dict:
+        settings = config()
+        database = settings["database"]
+        storage = SQLiteRepository(database)
+
+        try:
+            return run_health_check(
+                storage, settings, db_path=database
+            )
+        finally:
+            storage.close()
+
     def executable_signals() -> list[dict]:
         report = latest_report(reports_directory) or {}
         signals = (report.get("agents") or {}).get("signals") or []
@@ -238,6 +264,10 @@ def create_server(
                         return
 
                     self._send_json(HTTPStatus.OK, report)
+                elif path == "/api/quality":
+                    self._send_json(HTTPStatus.OK, quality_report())
+                elif path == "/api/health":
+                    self._send_json(HTTPStatus.OK, health_report())
                 elif path == "/api/testnet/status":
                     self._send_json(HTTPStatus.OK, testnet_status(client()))
                 elif path == "/api/testnet/accounts":

@@ -959,3 +959,18 @@ class SQLiteRepository:
         return self.connection.execute(
             "SELECT COUNT(*) FROM macro_vintages"
         ).fetchone()[0]
+
+
+    def latest_news_timestamp(self) -> int | None:
+        row = self.connection.execute(
+            "SELECT MAX(published_at_ms) FROM news"
+        ).fetchone()
+        return None if row is None or row[0] is None else int(row[0])
+
+    def latest_macro_timestamp(self, series_id: str) -> int | None:
+        row = self.connection.execute(
+            "SELECT MAX(available_at_ms) FROM macro_vintages "
+            "WHERE series_id = ?",
+            (series_id,),
+        ).fetchone()
+        return None if row is None or row[0] is None else int(row[0])

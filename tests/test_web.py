@@ -123,6 +123,12 @@ class TestWeb(unittest.TestCase):
         ))
         config["testnet_execution"] = True
         config["testnet_asset_management"] = True
+        config["database"] = str(root / "web.sqlite3")
+        config.setdefault("maintenance", {}).update({
+            "backup_directory": str(root / "backups"),
+            "archive_directory": str(root / "archive"),
+            "log_file": str(root / "logs" / "argus.jsonl"),
+        })
         self.config_path = root / "core.json"
         self.config_path.write_text(json.dumps(config), encoding="utf-8")
         self.client = FakeClient()
@@ -192,6 +198,26 @@ class TestWeb(unittest.TestCase):
 
     def test_no_reports(self):
         self.assertEqual(self.get("/api/report")[0], 404)
+
+    def test_quality_and_health_endpoints(self):
+        status, quality = self.get("/api/quality")
+        self.assertEqual(status, 200)
+        self.assertIn("gaps", quality)
+        self.assertIn("outliers", quality)
+        self.assertIn("stale", quality)
+        self.assertIn("collectors", quality)
+        self.assertIn("candles", quality["collectors"])
+        self.assertIn("streams", quality["collectors"])
+        self.assertIn("news", quality["collectors"])
+        self.assertIn("macro", quality["collectors"])
+        self.assertIn("sources", quality)
+
+        status, health = self.get("/api/health")
+        self.assertEqual(status, 200)
+        self.assertIn(health["status"], ("ok", "degraded", "error"))
+        self.assertTrue(health["database"]["ok"])
+        self.assertIn("disk", health)
+        self.assertIn("backups", health)
 
     def test_latest_valid_report(self):
         self.write("market_1.json", json.dumps({"id": 1}))

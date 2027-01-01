@@ -3,6 +3,9 @@
 const state = {
   session: null,
   report: null,
+  quality: null,
+  health: null,
+  qualityError: null,
   tab: "main",
   orders: [],
   accounts: null,
@@ -233,6 +236,63 @@ async function pollJob() {
   }
 }
 
+function renderQuality(panel) {
+  const box = section(panel, "Состояние коллекторов и качество данных");
+  box.append(button("Проверить состояние", "secondary", async () => {
+    await loadQuality();
+    renderMain();
+  }));
+  if (state.qualityError) box.append(element("p", `Ошибка проверки: ${state.qualityError}`, "error"));
+  const health = state.health;
+  if (health) {
+    metrics(box, [
+      ["Статус", health.status],
+      ["Свободно, МБ", health.disk ? health.disk.free_mb : "—"],
+      ["Бэкапов", health.backups ? health.backups.count : "—"],
+      ["Пропусков", health.quality ? health.quality.gaps : "—"],
+      ["Выбросов", health.quality ? health.quality.outliers : "—"],
+      ["Устаревших", health.quality ? health.quality.stale : "—"],
+    ]);
+  }
+  const quality = state.quality;
+  if (!quality) {
+    box.append(element("p", state.qualityError ? "Нет данных" : "Загрузка…", "empty"));
+    return;
+  }
+  const collectors = quality.collectors || {};
+  table(box, [
+    ...MARKET, ["ТФ, мин", "interval"],
+    ["Последняя свеча", (item) => date(item.latest_ms)],
+    ["Возраст, с", (item) => item.age_ms === null ? "—" : Math.round(item.age_ms / 1000)],
+    ["Статус", (item) => item.stale ? "устарело" : "ок"],
+  ], collectors.candles || []);
+  const streams = (collectors.streams || []).map((item) => ({
+    symbol: item.symbol,
+    trades: item.trades ? `${date(item.trades.latest_ms)}${item.trades.stale ? " · устарело" : ""}` : "—",
+    orderbook: item.orderbook ? `${date(item.orderbook.latest_ms)}${item.orderbook.stale ? " · устарело" : ""}` : "—",
+    tickers: item.tickers ? `${date(item.tickers.latest_ms)}${item.tickers.stale ? " · устарело" : ""}` : "—",
+  }));
+  table(box, [["Актив", "symbol"], ["Сделки", "trades"], ["Стакан", "orderbook"], ["Тикеры", "tickers"]], streams);
+  const news = collectors.news || {};
+  const macro = collectors.macro || [];
+  box.append(element("p", `Новости: ${quality.news.articles} статей, ${quality.news.clusters} кластеров, перепечаток свёрнуто ${quality.news.reprints_collapsed}; последняя ${date(news.latest_published_at_ms)}.`, "muted"));
+  if (macro.length) {
+    table(box, [["Ряд FRED", "series_id"], ["Категория", "category"],
+      ["Последнее обновление", (item) => date(item.latest_available_at_ms)]], macro);
+  }
+  const sources = quality.sources || [];
+  if (sources.length) {
+    table(box, [["Источник", "source"], ["Тип", "source_type"],
+      ["Надёжность", "source_reliability"],
+      ["Проверен", (item) => item.verified ? "да" : "нет"]], sources);
+  }
+  const issues = details(box, "Детали проблем качества");
+  table(issues, [["Раздел", "category"], ["Актив", "symbol"], ["ТФ", "interval"],
+    ["Пропущено", "missing"], ["Возраст, с", (item) => item.age_ms === undefined ? "—" : Math.round(item.age_ms / 1000)]], quality.stale || []);
+  table(issues, [["Актив", "symbol"], ["ТФ", "interval"],
+    ["Изменение %", "change_percent"], ["Время", (item) => date(item.timestamp_ms)]], quality.outliers || []);
+}
+
 function renderMain() {
   const panel = clear(document.getElementById("main"));
   const toolbar = element("div", undefined, "toolbar");
@@ -254,6 +314,7 @@ function renderMain() {
   job.id = "job";
   toolbar.append(job);
   panel.append(toolbar);
+  renderQuality(panel);
 
   if (!state.report) {
     panel.append(element("p", "Отчётов пока нет. Запустите анализ.", "empty"));
@@ -882,6 +943,18 @@ function switchTab(name) {
   });
 }
 
+async function loadQuality() {
+  try {
+    [state.quality, state.health] = await Promise.all([
+      api("/api/quality"),
+      api("/api/health"),
+    ]);
+    state.qualityError = null;
+  } catch (error) {
+    state.qualityError = error.message;
+  }
+}
+
 async function loadReport() {
   try {
     state.report = await api("/api/report");
@@ -890,6 +963,7 @@ async function loadReport() {
     state.report = null;
     statusNode.textContent = error.message === "no reports" ? "Отчётов нет · запустите анализ" : `Ошибка отчёта: ${error.message}`;
   }
+  await loadQuality();
   renderMain();
   renderPaper();
 }
