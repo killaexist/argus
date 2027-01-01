@@ -359,6 +359,9 @@ class BybitTestnetClient:
         self._check_category(category)
         self._check_symbol(symbol)
 
+        if category != "spot":
+            raise ValueError("На testnet разрешены только спотовые ордера")
+
         if order.get("orderType") != "Limit":
             raise ValueError("Допускаются только лимитные ордера")
 

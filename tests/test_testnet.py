@@ -180,16 +180,54 @@ class TestExecution(unittest.TestCase):
         self.assertEqual(len(client.orders), 1)
         self.assertEqual(client.leverage_calls, [])
 
-    def test_linear_sets_one_x(self):
+    def test_linear_rejected(self):
         client = FakeExecutionClient()
-        linear = dict(SIGNAL, category="linear")
+        linear = dict(SIGNAL, category="linear", side="sell")
         results = execute_signals(
             [linear], {"testnet_execution": True},
             confirm=lambda prompt: "CONFIRM", client=client,
         )
 
-        self.assertEqual(results[0]["status"], "submitted")
-        self.assertEqual(client.leverage_calls, [("SOLUSDT", 1)])
+        self.assertEqual(results[0]["status"], "rejected")
+        self.assertIn("заморожены", results[0]["error"])
+        self.assertEqual(client.orders, [])
+        self.assertEqual(client.leverage_calls, [])
+
+        with self.assertRaises(ValueError):
+            build_order(linear, INSTRUMENT)
+
+    def test_alien_symbol_and_sell_rejected(self):
+        client = FakeExecutionClient()
+
+        for change in (
+            {"symbol": "DOGEUSDT"},
+            {"side": "sell"},
+        ):
+            with self.subTest(change=change):
+                results = execute_signals(
+                    [dict(SIGNAL, **change)],
+                    {"testnet_execution": True},
+                    confirm=lambda prompt: "CONFIRM",
+                    client=client,
+                )
+                self.assertEqual(results[0]["status"], "rejected")
+
+        self.assertEqual(client.orders, [])
+
+    def test_client_rejects_linear_order(self):
+        client = BybitTestnetClient("key", "secret")
+
+        with self.assertRaises(ValueError):
+            client.create_order({
+                "category": "linear",
+                "symbol": "BTCUSDT",
+                "side": "Buy",
+                "orderType": "Limit",
+                "qty": "1",
+                "price": "100",
+                "timeInForce": "GTC",
+                "orderLinkId": "argus-test",
+            })
 
     def test_no_confirm_skips(self):
         client = FakeExecutionClient()

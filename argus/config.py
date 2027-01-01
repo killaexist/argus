@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .domain import MARKET_CATEGORIES
 from .indicators import MIN_CANDLES
+from .policy import ACTIVE_CATEGORY, ACTIVE_SYMBOLS
 from .risk import RiskLimits
 
 
@@ -43,6 +44,18 @@ def validate_config(config: dict) -> None:
 
         if not isinstance(symbols, list) or not symbols:
             raise ValueError(f"Нет инструментов для рынка {category}")
+
+        if category == ACTIVE_CATEGORY:
+            unknown = [
+                symbol for symbol in symbols
+                if symbol not in ACTIVE_SYMBOLS
+            ]
+
+            if unknown:
+                raise ValueError(
+                    "Допускаются только спотовые пары: "
+                    + ", ".join(ACTIVE_SYMBOLS)
+                )
 
     limit = config.get("candle_limit")
 

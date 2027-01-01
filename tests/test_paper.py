@@ -58,7 +58,7 @@ def make_candle(index: int, price: Decimal, low=None, high=None, category="spot"
     low = low if low is not None else price - 1
     high = high if high is not None else price + 1
     return Candle(
-        "TESTUSDT", 60, BASE_MS + index * STEP_MS,
+        "BTCUSDT", 60, BASE_MS + index * STEP_MS,
         price, high, low, price, D(10), price * 10,
         category=category,
     )
@@ -66,7 +66,7 @@ def make_candle(index: int, price: Decimal, low=None, high=None, category="spot"
 
 def signal(entry="100", stop="95", target="110", category="spot"):
     return {
-        "symbol": "TESTUSDT",
+        "symbol": "BTCUSDT",
         "category": category,
         "side": "buy",
         "confidence": "high",
@@ -185,6 +185,28 @@ class TestPaper(unittest.TestCase):
 
         self.assertEqual(self.engine._all_positions()[0]["status"], "expired")
 
+    def test_frozen_signals_not_registered(self):
+        for change in (
+            {"category": "linear", "side": "sell"},
+            {"symbol": "DOGEUSDT"},
+            {"side": "sell"},
+        ):
+            with self.subTest(change=change):
+                frozen = {**signal(), **change}
+                self.assertIsNone(
+                    self.engine.register_signal(frozen, BASE_MS)
+                )
+
+    def test_backtest_ignores_frozen_timelines(self):
+        result = run_backtest(
+            {("ETHUSDT", "linear"): [make_candle(i, D(100)) for i in range(5)]},
+            CONFIG,
+            D(1000),
+        )
+
+        self.assertEqual(result["trades"], [])
+        self.assertEqual(result["symbols"], [])
+
 
 class TestBacktest(unittest.TestCase):
 
@@ -197,7 +219,7 @@ class TestBacktest(unittest.TestCase):
                 + D(str(round(math.sin(i / 2) * 2, 4)))
             )
             candles.append(Candle(
-                "TESTUSDT", 240, i * 14_400_000,
+                "BTCUSDT", 240, i * 14_400_000,
                 previous, price + 1, price - 1, price,
                 D(10 + i % 3), price * 10,
                 category=category,
@@ -207,8 +229,8 @@ class TestBacktest(unittest.TestCase):
 
     def test_backtest_produces_summary(self):
         series = {
-            ("TESTUSDT", "spot"): self.make_series("spot"),
-            ("TESTUSDT", "linear"): self.make_series("linear"),
+            ("BTCUSDT", "spot"): self.make_series("spot"),
+            ("BTCUSDT", "linear"): self.make_series("linear"),
         }
         result = run_backtest(series, CONFIG, D(1000))
 
@@ -217,7 +239,10 @@ class TestBacktest(unittest.TestCase):
         self.assertIn("summary", result)
         self.assertIn("monthly", result)
         self.assertIn("high", result["calibration"])
-        self.assertTrue(result["symbols"])
+        self.assertEqual(result["symbols"], ["spot:BTCUSDT"])
+        self.assertTrue(all(
+            trade["category"] == "spot" for trade in result["trades"]
+        ))
 
     def test_empty_backtest(self):
         result = run_backtest({}, CONFIG, D(1000))

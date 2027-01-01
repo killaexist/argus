@@ -11,6 +11,7 @@ from .performance import (
     summarize_trades,
     trade_pnl,
 )
+from .policy import is_active
 from .risk import AccountState, RiskLimits, TradeIdea, evaluate
 
 
@@ -59,7 +60,12 @@ def run_backtest(
     initial_equity: Decimal,
 ) -> dict:
 
-    if not candles_by_key:
+    active = {
+        key: value for key, value in candles_by_key.items()
+        if len(key) == 2 and is_active(key[0], key[1]) and value
+    }
+
+    if not active:
         return {
             "summary": summarize_trades([], initial_equity),
             "monthly": {},
@@ -80,7 +86,7 @@ def run_backtest(
 
     timelines = {
         key: sorted(candles, key=lambda candle: candle.timestamp_ms)
-        for key, candles in candles_by_key.items() if candles
+        for key, candles in active.items()
     }
 
     first = next(iter(timelines.values()))[0]

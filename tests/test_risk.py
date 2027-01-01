@@ -83,17 +83,18 @@ class TestRisk(unittest.TestCase):
             with self.subTest(idea=idea, account=account):
                 self.assertFalse(self.check(idea, account).approved)
 
-    def test_short_and_funding(self):
-        short = TradeIdea(
+    def test_derivatives_and_other_symbols_rejected(self):
+        linear = TradeIdea(
             "BTCUSDT", "linear", "sell", D(100), D(105), D(85), 14
         )
-        base = self.check(short)
-        paid = self.check(replace(short, funding_rate=D("-0.001")))
-        received = self.check(replace(short, funding_rate=D("0.001")))
+        alien = replace(IDEA, symbol="DOGEUSDT")
+        sell = replace(IDEA, side="sell", stop=D(105), target=D(85))
 
-        self.assertTrue(base.approved, base.reasons)
-        self.assertLess(paid.reward_risk, base.reward_risk)
-        self.assertEqual(received.reward_risk, base.reward_risk)
+        for idea in (linear, alien, sell):
+            with self.subTest(idea=idea):
+                result = self.check(idea)
+                self.assertFalse(result.approved)
+                self.assertTrue(result.reasons)
 
     def test_config_cannot_weaken_limits(self):
         for data in (

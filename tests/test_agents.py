@@ -230,6 +230,42 @@ class TestPipeline(unittest.TestCase):
         self.assertIsNone(result["critic"])
         self.assertEqual(result["signals"], [])
 
+    def test_linear_and_frozen_data_excluded(self):
+        from argus.domain import CurrencyRate, NewsItem
+
+        results = RESULTS + [
+            {
+                "symbol": "BTCUSDT",
+                "category": "linear",
+                "last_close": "100",
+                "funding_rate_last": "0.0042",
+            },
+        ]
+        external = {
+            "news": [NewsItem("test", "News title", "link", "s", 1, 2)],
+            "currencies": [
+                CurrencyRate("USD", "EUR", Decimal("77.5"), "test", 3)
+            ],
+            "indices": [],
+        }
+        linear_proposal = dict(
+            PROPOSAL, category="linear", side="sell", horizon_days=14
+        )
+        client = FakeClient([
+            {"summary": "ok", "proposals": [linear_proposal]},
+        ])
+
+        result = run_pipeline(
+            results, external, CONFIG, Decimal("1000"), client=client
+        )
+        prompt = client.calls[0][1]
+
+        self.assertEqual(result["signals"], [])
+        self.assertNotIn('"category": "linear"', prompt)
+        self.assertNotIn("0.0042", prompt)
+        self.assertNotIn("77.5", prompt)
+        self.assertIn("News title", prompt)
+
     def test_bad_analyst_output(self):
         client = FakeClient([{"summary": "oops"}])
 

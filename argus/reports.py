@@ -13,10 +13,12 @@ def _iso(timestamp_ms: int) -> str:
     ).isoformat()
 
 
-def serialize_external(external: dict | None) -> dict:
+def serialize_external(
+    external: dict | None,
+    include_frozen: bool = True,
+) -> dict:
     external = external or {}
-
-    return {
+    payload = {
         "news": [
             {
                 "source": item.source,
@@ -27,28 +29,33 @@ def serialize_external(external: dict | None) -> dict:
             }
             for item in external.get("news", [])
         ],
-        "currencies": [
-            {
-                "base": item.base,
-                "quote": item.quote,
-                "rate": str(item.rate),
-                "source": item.source,
-                "updated_at": _iso(item.timestamp_ms),
-            }
-            for item in external.get("currencies", [])
-        ],
-        "indices": [
-            {
-                "symbol": item.symbol,
-                "name": item.name,
-                "price": str(item.price),
-                "change_percent": item.change_percent,
-                "source": item.source,
-                "as_of": item.as_of,
-            }
-            for item in external.get("indices", [])
-        ],
     }
+
+    if not include_frozen:
+        return payload
+
+    payload["currencies"] = [
+        {
+            "base": item.base,
+            "quote": item.quote,
+            "rate": str(item.rate),
+            "source": item.source,
+            "updated_at": _iso(item.timestamp_ms),
+        }
+        for item in external.get("currencies", [])
+    ]
+    payload["indices"] = [
+        {
+            "symbol": item.symbol,
+            "name": item.name,
+            "price": str(item.price),
+            "change_percent": item.change_percent,
+            "source": item.source,
+            "as_of": item.as_of,
+        }
+        for item in external.get("indices", [])
+    ]
+    return payload
 
 
 def _cell(value: object) -> str:

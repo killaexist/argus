@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Any
 
 from .isolation import agent_environment
+from .policy import is_active, is_tradable
 from .reports import serialize_external
 from .risk import AccountState, RiskLimits, TradeIdea, evaluate
 
@@ -107,11 +108,12 @@ def analyst_prompt(context: dict, max_proposals: int) -> str:
     return f"""Ты — Аналитик ARGUS CORE. Не вызывай инструменты, не читай файлы.
 Оцени только переданные наблюдения и предложи до {max_proposals} идей сделок.
 
-Правила: только spot buy или linear buy/sell, плечо 1x, горизонт 1-14 дней.
-Уровни входа, стопа и цели рассчитывай от последней цены и ATR из данных;
-не выдумывай отсутствующие факты. Комиссии, проскальзывание и лимиты риска
-указаны в блоке risk. Учитывай funding и волатильность. Если данных мало,
-верни пустой список.
+Правила: только spot buy по BTCUSDT, ETHUSDT, SOLUSDT, горизонт 1-14 дней.
+Деривативы (linear, funding, open interest), курсы валют и индексы заморожены
+и в решения не входят. Уровни входа, стопа и цели рассчитывай от последней
+цены и ATR из данных; не выдумывай отсутствующие факты. Комиссии,
+проскальзывание и лимиты риска указаны в блоке risk. Учитывай волатильность.
+Если данных мало, верни пустой список.
 Уровни уверенности: high, medium, low. Не обещай доходность.
 
 Данные:
@@ -128,7 +130,7 @@ def critic_prompt(context: dict, analyst: dict) -> str:
     return f"""Ты — Критик и риск-менеджер ARGUS CORE. Не вызывай инструменты.
 Перепроверь предложения Аналитика: ищи ошибки входа/стопа/цели, слабую опору
 на данные, противоречия между рынками, новостями и признаками, недооценку
-комиссий и funding, завышенную уверенность.
+комиссий и проскальзывания, завышенную уверенность.
 
 Данные:
 {_snapshot(context)}
@@ -182,8 +184,7 @@ def _normalize_proposals(raw: dict, max_proposals: int, allowed: set) -> list:
             item.get("side"),
         )
 
-        if key[1:] not in (("spot", "buy"), ("linear", "buy"),
-                           ("linear", "sell")):
+        if not is_tradable(key[0], key[1], key[2]):
             continue
 
         if (key[0], key[1]) not in allowed:
@@ -282,20 +283,24 @@ def run_pipeline(
     client = client or MozgClient(int(config.get("timeout_seconds", 180)))
     max_proposals = int(config.get("max_proposals", 3))
 
+    active_results = [
+        item for item in results
+        if is_active(item.get("symbol"), item.get("category", "spot"))
+    ]
     context = {
-        "markets": results,
-        "external": serialize_external(external),
+        "markets": active_results,
+        "external": serialize_external(external, include_frozen=False),
         "risk": config.get("risk", {}),
     }
     allowed = {
         (item["symbol"], item.get("category", "spot"))
-        for item in results
+        for item in active_results
     }
     funding_map = {
         (item["symbol"], item.get("category", "spot")): Decimal(
             str(item.get("funding_rate_last") or 0)
         )
-        for item in results
+        for item in active_results
     }
 
     analyst = client.run(

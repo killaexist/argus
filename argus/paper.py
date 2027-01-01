@@ -12,6 +12,7 @@ from .performance import (
     summarize_trades,
     trade_pnl,
 )
+from .policy import is_tradable
 from .risk import AccountState, RiskLimits
 
 
@@ -86,6 +87,13 @@ class PaperEngine:
 
     def register_signal(self, signal: dict, now_ms: int) -> int | None:
         if not signal.get("executable"):
+            return None
+
+        if not is_tradable(
+            signal.get("symbol"),
+            signal.get("category"),
+            signal.get("side"),
+        ):
             return None
 
         active = self.connection.execute("""

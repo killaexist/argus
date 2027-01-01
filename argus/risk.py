@@ -4,6 +4,8 @@ from dataclasses import dataclass, fields
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
+from .policy import ACTIVE_SYMBOLS, is_active, is_tradable
+
 
 MAX_HORIZON_DAYS = 14
 
@@ -120,16 +122,23 @@ def evaluate(
     if min(idea.entry, idea.stop, idea.target, account.equity) <= 0:
         return _reject("Цены и капитал должны быть положительными")
 
-    if idea.category not in ("spot", "linear"):
-        return _reject("Неподдерживаемый рынок")
+    if not is_active(idea.symbol, idea.category):
+        if idea.category == "linear":
+            return _reject("Деривативы заморожены: только спот")
+        if idea.category not in ("spot", "linear"):
+            return _reject("Неподдерживаемый рынок")
+        return _reject(
+            "Инструмент вне активного списка: "
+            + ", ".join(ACTIVE_SYMBOLS)
+        )
 
-    if idea.side not in ("buy", "sell"):
-        return _reject("Неизвестное направление")
-
-    if idea.category == "spot" and idea.side == "sell":
+    if idea.side != "buy":
         return _reject("Короткая позиция на споте невозможна")
 
-    direction = 1 if idea.side == "buy" else -1
+    if not is_tradable(idea.symbol, idea.category, idea.side):
+        return _reject("Допускаются только покупки на споте")
+
+    direction = 1
 
     if not (
         (idea.entry - idea.stop) * direction > 0

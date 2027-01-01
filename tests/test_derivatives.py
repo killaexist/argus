@@ -70,6 +70,13 @@ class TestConfig(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_config(config)
 
+    def test_non_mvp_spot_symbol_rejected(self):
+        config = copy.deepcopy(BASE_CONFIG)
+        config["markets"] = {"spot": ["DOGEUSDT"]}
+
+        with self.assertRaises(ValueError):
+            validate_config(config)
+
 
 class TestBybitParsing(unittest.TestCase):
 

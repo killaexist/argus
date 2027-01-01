@@ -6,6 +6,7 @@ import json
 from decimal import ROUND_DOWN, Decimal
 
 from .bybit_auth import BybitTestnetClient
+from .policy import FROZEN_MESSAGE, is_tradable, require_tradable
 
 
 def quantize_step(value: Decimal, step: Decimal) -> Decimal:
@@ -41,6 +42,12 @@ def order_link_id(signal: dict) -> str:
 def build_order(signal: dict, instrument: dict) -> dict:
     if not signal.get("executable"):
         raise ValueError("Сигнал не прошёл проверку риска")
+
+    require_tradable(
+        signal.get("symbol"),
+        signal.get("category"),
+        signal.get("side"),
+    )
 
     price_filter = instrument.get("priceFilter", {})
     lot_filter = instrument.get("lotSizeFilter", {})
@@ -136,6 +143,14 @@ def execute_signals(
             "category": signal.get("category"),
             "side": signal.get("side"),
         }
+
+        if not is_tradable(
+            base["symbol"], base["category"], base["side"]
+        ):
+            base["status"] = "rejected"
+            base["error"] = FROZEN_MESSAGE
+            results.append(base)
+            continue
 
         try:
             instrument = client.instrument(

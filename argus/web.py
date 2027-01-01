@@ -28,6 +28,7 @@ from .bybit_auth import BybitTestnetClient
 from .config import load_config
 from .execution import build_order, order_link_id, testnet_status
 from .isolation import without_secrets
+from .policy import is_tradable
 
 
 HOST = "127.0.0.1"
@@ -178,7 +179,13 @@ def create_server(
     def executable_signals() -> list[dict]:
         report = latest_report(reports_directory) or {}
         signals = (report.get("agents") or {}).get("signals") or []
-        return [item for item in signals if item.get("executable")]
+        return [
+            item for item in signals
+            if item.get("executable")
+            and is_tradable(
+                item.get("symbol"), item.get("category"), item.get("side")
+            )
+        ]
 
     class Handler(BaseHTTPRequestHandler):
 
